@@ -262,6 +262,36 @@ def extract_python_code(response: str) -> str:
     )
 
 
+def generate_python_demo(
+    case_date: date, topic: str, article: str, api_key: str
+) -> str:
+    prompt = build_code_prompt(case_date, topic, article)
+    response = request_case_study(prompt, api_key, max_output_tokens=1800)
+    try:
+        return extract_python_code(response)
+    except RuntimeError as error:
+        print(f"The first Python demo failed validation; requesting one repair: {error}")
+        repair_prompt = f"""Rewrite this rejected Python demo as valid, concise
+Python 3.12 for the interview topic "{topic}".
+
+Use only the standard library and deterministic synthetic data. Do not use
+network access, external services, environment variables, secrets, filesystem
+access or writes, shell/process execution, third-party packages, eval, exec,
+compile, __import__, input, or open. Put runnable work inside main() and call it
+under a __main__ guard.
+
+The previous demo failed static validation with this error:
+{error}
+
+Return exactly one fenced Python code block and no other text. Correct this
+previous response:
+{response}"""
+        repaired_response = request_case_study(
+            repair_prompt, api_key, max_output_tokens=1800
+        )
+        return extract_python_code(repaired_response)
+
+
 def validate_demo_code(code: str) -> None:
     if not code.strip():
         raise RuntimeError("Generated Python demo is empty.")
@@ -373,12 +403,7 @@ def generate_daily_case_study(
         build_prompt(case_date, topic), api_key, max_output_tokens=5200
     )
     article = complete_case_study(article, case_date, topic, api_key)
-    code_response = request_case_study(
-        build_code_prompt(case_date, topic, article),
-        api_key,
-        max_output_tokens=1800,
-    )
-    code = extract_python_code(code_response)
+    code = generate_python_demo(case_date, topic, article, api_key)
 
     content = (
         f"# AI-Generated Daily Case Study: {topic}\n\n"

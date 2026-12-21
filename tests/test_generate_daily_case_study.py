@@ -9,6 +9,7 @@ from scripts.generate_daily_case_study import (
     RUN_SLOTS,
     complete_case_study,
     extract_python_code,
+    generate_python_demo,
     generate_daily_case_study,
     topic_for_run,
     validate_demo_code,
@@ -43,6 +44,24 @@ class DailyCaseStudyTests(unittest.TestCase):
             validate_demo_code("import subprocess")
         with self.assertRaisesRegex(RuntimeError, "blocked function"):
             validate_demo_code("open('private.txt')")
+
+    def test_invalid_python_demo_gets_one_repair(self) -> None:
+        rejected = "```python\nThis is not valid Python\n```"
+        repaired = "```python\nprint('valid demo')\n```"
+
+        with patch(
+            "scripts.generate_daily_case_study.request_case_study",
+            side_effect=[rejected, repaired],
+        ) as request:
+            result = generate_python_demo(
+                date(2026, 1, 1),
+                "GenAI: RAG",
+                "A fictional retrieval case.",
+                "test-key",
+            )
+
+        self.assertIn("print('valid demo')", result)
+        self.assertEqual(request.call_count, 2)
 
     def test_generation_writes_markdown_and_python_pair(self) -> None:
         article = "\n\n".join(REQUIRED_HEADINGS)

@@ -1,0 +1,33 @@
+name: Daily portfolio reminder
+
+on:
+  schedule:
+    # GitHub Actions cron is UTC; this is 9:00 AM India Standard Time.
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out reminder script
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Send portfolio reminder
+        env:
+          REMINDER_TO_EMAIL: ${{ secrets.REMINDER_TO_EMAIL }}
+          REMINDER_GMAIL_USERNAME: ${{ secrets.REMINDER_GMAIL_USERNAME }}
+          REMINDER_GMAIL_APP_PASSWORD: ${{ secrets.REMINDER_GMAIL_APP_PASSWORD }}
+        run: python scripts/send_case_study_reminder.py

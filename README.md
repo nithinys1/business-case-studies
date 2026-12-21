@@ -45,3 +45,26 @@ library; it is syntax-checked but never executed by the workflow.
 The PR and files are identified as AI-generated. Review technical claims and
 code before relying on them. Gemini free-tier limits apply, and GitHub may wait
 to auto-merge if repository branch-protection checks are required.
+
+## Daily email reminder for the weekly portfolio
+
+The separate `Daily portfolio reminder` workflow sends one email at 9:00 AM
+India Standard Time to remind you to prepare and manually publish a reviewed
+case study in [ai-engineering-case-studies](https://github.com/nithinys1/ai-engineering-case-studies).
+It does not generate content or push changes.
+
+### One-time email setup
+
+The workflow sends mail through Gmail SMTP. In your GitHub account, create
+these repository secrets under **Settings → Secrets and variables → Actions**:
+
+1. `REMINDER_TO_EMAIL`: the address where you want to receive the reminder.
+2. `REMINDER_GMAIL_USERNAME`: the Gmail account used to send the reminder.
+3. `REMINDER_GMAIL_APP_PASSWORD`: an app password for that sender account, not
+   your normal Google password. Google requires 2-Step Verification for app
+   passwords, and the option may be unavailable for some account types.
+
+Do not put email addresses or mail credentials in workflow files or commit
+them. After adding the secrets, run `Daily portfolio reminder` once manually
+from the **Actions** tab to verify delivery. If it fails, check that the Gmail
+account permits app passwords and that all three secrets are set correctly.

@@ -23,26 +23,45 @@ API_URL = (
 ROOT = Path(__file__).resolve().parents[1]
 RUN_SLOTS = ("09", "12", "15", "18", "21")
 TOPICS = (
-    "ML demand forecasting",
-    "recommendation systems",
-    "fraud detection",
-    "RAG for enterprise knowledge",
-    "LLM evaluation and observability",
-    "customer-support AI agents",
-    "document intelligence and extraction",
-    "inference cost and latency optimization",
+    "Classical ML: demand forecasting, seasonality, and temporal validation",
+    "Classical ML: imbalanced fraud classification and threshold selection",
+    "ML systems: recommendation and ranking with online experimentation",
+    "ML systems: anomaly detection and production drift",
+    "NLP: entity extraction and document understanding",
+    "NLP: semantic search, embeddings, and reranking",
+    "GenAI: RAG for enterprise knowledge with grounded answers",
+    "GenAI: customer-support assistants with safe escalation",
+    "LLM systems: evaluation harnesses and judge calibration",
+    "LLM systems: tool-using agents versus deterministic workflows",
+    "LLM safety: prompt injection and defense in depth",
+    "LLM adaptation: fine-tuning versus prompting versus RAG",
+    "Multimodal AI: extracting information from documents and images",
+    "AI Scientist: experiment design, ablations, and statistical significance",
+    "AI Scientist: causal inference and uplift modeling",
+    "AI Scientist: hypothesis-driven research and reproducibility",
+    "Hybrid AI: combining predictive ML with LLM reasoning",
+    "AI infrastructure: inference latency, throughput, and cost",
+    "Ranking systems: offline-online metric alignment",
+    "Forecasting: uncertainty, calibration, and cold-start behavior",
+    "MLOps: reproducible training, feature stores, and safe model rollback",
 )
 REQUIRED_HEADINGS = (
-    "## Scenario",
-    "## Business objective and constraints",
-    "## Clarifying questions",
-    "## Recommended approach",
-    "## Data and modeling",
-    "## Evaluation",
-    "## Deployment, monitoring, and guardrails",
+    "## Role focus and learning goals",
+    "## Interview scenario",
+    "## Problem diagnosis and root cause",
+    "## Requirements, constraints, and assumptions",
+    "## Clarifying questions to ask",
+    "## Problem framing: ML, GenAI, or hybrid?",
+    "## Recommended solution and architecture",
+    "## Why these tools and techniques?",
+    "## Step-by-step implementation",
+    "## Worked example",
+    "## Evaluation plan and success metrics",
+    "## Deployment, monitoring, and safety",
     "## Trade-offs and failure modes",
-    "## Interview-ready answer",
-    "## Follow-up questions",
+    "## 90-second interview answer",
+    "## Likely follow-up questions and answer outlines",
+    "## Study checklist",
 )
 SAFE_IMPORTS = {
     "__future__",
@@ -84,38 +103,67 @@ def slugify(value: str) -> str:
 
 
 def build_prompt(case_date: date, topic: str) -> str:
-    return f"""Create a practical, solved interview case study for an AI/ML engineer
-preparing for an applied AI, ML, GenAI, or LLM role.
+    return f"""Create a detailed, solved interview preparation guide for a candidate
+targeting GenAI Engineer, LLM Engineer, Hybrid AI/ML Engineer, ML Engineer,
+NLP Engineer, or AI Scientist roles.
 
-Focus area: {topic}
+Role/topic focus: {topic}
 Practice date: {case_date.isoformat()}
 
-Write an original, plausible scenario and solve it as a strong candidate would
-in a system-design or machine-learning case interview. Make the scenario
-fictional. Do not claim that a real company achieved an outcome, invent sources,
-or present made-up results as facts. Clearly label any example numbers as
-illustrative assumptions. Explain the reasoning, alternatives, and trade-offs;
-do not just list tools.
+Create an original, fictional business scenario that could credibly appear in a
+technical interview. Teach the reader how to reason through it, not just what
+tools to name. Never imply that a real company achieved the illustrative
+outcomes. Label assumptions and example numbers as hypothetical; do not invent
+citations, benchmarks, product capabilities, or pricing.
 
-Return Markdown only, using exactly these section headings:
-## Scenario
-## Business objective and constraints
-## Clarifying questions
-## Recommended approach
-## Data and modeling
-## Evaluation
-## Deployment, monitoring, and guardrails
+Return detailed Markdown using every heading below exactly once:
+## Role focus and learning goals
+## Interview scenario
+## Problem diagnosis and root cause
+## Requirements, constraints, and assumptions
+## Clarifying questions to ask
+## Problem framing: ML, GenAI, or hybrid?
+## Recommended solution and architecture
+## Why these tools and techniques?
+## Step-by-step implementation
+## Worked example
+## Evaluation plan and success metrics
+## Deployment, monitoring, and safety
 ## Trade-offs and failure modes
-## Interview-ready answer
-## Follow-up questions
+## 90-second interview answer
+## Likely follow-up questions and answer outlines
+## Study checklist
 
-Keep it useful for a 30-minute interview discussion. Include a worked example
-of how success would be measured, distinguish offline from online evaluation
-where relevant, and address privacy, safety, and operational risks where
-appropriate. End the article with a brief note that the scenario and any
-numbers are illustrative and should not be treated as verified business
-results. Do not include external citations unless you can provide a real,
-relevant source URL with confidence."""
+Make the guide useful for a real interview:
+- State the business context, user, symptom, impact, and precise problem to solve.
+- Explain root-cause hypotheses and what evidence would confirm or reject them.
+- Include realistic constraints, assumptions, and high-value questions a candidate
+  should ask before proposing a solution.
+- Compare a conventional ML approach, an LLM/GenAI approach, and a hybrid
+  approach when relevant. Explain why the recommended formulation fits.
+- Show a text architecture/data-flow diagram and trace one request or example
+  through the system end to end.
+- For each important tool or technique, explain what it does, why it fits this
+  case, what it costs or risks, and when a simpler alternative would be better.
+  Define specialist terms on first use.
+- Give an ordered implementation plan, including data preparation, baseline,
+  model/prompt/retrieval choices, failure handling, and rollout.
+- Work through a small example with explicitly hypothetical inputs and outputs.
+- Specify measurable offline and online evaluation where appropriate. Define
+  metrics, give formulas or calculation steps, and state how to avoid leakage
+  or misleading comparisons. For AI Scientist cases, cover hypotheses,
+  controls, ablations, uncertainty, and reproducibility.
+- Cover privacy, security, safety, observability, latency, cost, and human
+  escalation where relevant.
+- Include a polished 90-second spoken answer and likely interviewer follow-ups
+  with concise answer outlines.
+- End with actionable revision points, not a generic conclusion.
+
+Do not make the reader memorize vendor names. Prefer tool categories and explain
+the selection criteria. No external citations are required; if a source URL or
+fact is uncertain, omit it and explicitly mark what the candidate should verify.
+Finish with a note that the case and all sample data/results are illustrative
+interview practice, not verified business outcomes."""
 
 
 def build_code_prompt(case_date: date, topic: str, article: str) -> str:
@@ -286,7 +334,7 @@ Focus area: {topic}
 
 Draft:
 {article}"""
-        repair = request_case_study(prompt, api_key)
+        repair = request_case_study(prompt, api_key, max_output_tokens=3500)
         article = f"{article.rstrip()}\n\n{repair.strip()}"
 
     validate_case_study(article)
@@ -321,7 +369,9 @@ def generate_daily_case_study(
         )
 
     topic = topic_for_run(case_date, slot)
-    article = request_case_study(build_prompt(case_date, topic), api_key)
+    article = request_case_study(
+        build_prompt(case_date, topic), api_key, max_output_tokens=5200
+    )
     article = complete_case_study(article, case_date, topic, api_key)
     code_response = request_case_study(
         build_code_prompt(case_date, topic, article),

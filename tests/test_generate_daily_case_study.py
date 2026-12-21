@@ -67,11 +67,11 @@ class DailyCaseStudyTests(unittest.TestCase):
             self.assertEqual(request.call_count, 2)
 
     def test_missing_section_is_repaired_once(self) -> None:
-        missing_heading = "## Follow-up questions"
+        missing_heading = "## Likely follow-up questions and answer outlines"
         draft = "\n\n".join(
             heading for heading in REQUIRED_HEADINGS if heading != missing_heading
         )
-        repair = f"{missing_heading}\n- What would you monitor after launch?"
+        repair = f"{missing_heading}\n- How would you monitor this after launch?"
 
         with patch(
             "scripts.generate_daily_case_study.request_case_study",

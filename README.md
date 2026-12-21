@@ -24,7 +24,15 @@ then opens a pull request and requests auto-merge.
    started manually from the **Actions** tab by choosing a run slot.
 
 Each run adds a dated Markdown case study and a matching Python demo under
-`case-studies/`. Topics rotate across the focus areas in the generator. Generated
-Python is syntax-checked but never executed by the workflow. The PR is identified
-as AI-generated; review the claims and demo before relying on them. GitHub may
-wait to auto-merge if repository branch-protection checks are required.
+`case-studies/`. Topics rotate across classical ML, NLP, GenAI/RAG, LLM
+evaluation and safety, hybrid systems, AI science, and production ML/AI.
+
+Each guide explains the scenario and root cause, how to frame the problem,
+architecture and implementation choices, why techniques fit versus
+alternatives, worked examples, evaluation metrics, production risks, and
+interview follow-ups. Generated Python uses synthetic data and the standard
+library; it is syntax-checked but never executed by the workflow.
+
+The PR and files are identified as AI-generated. Review technical claims and
+code before relying on them. Gemini free-tier limits apply, and GitHub may wait
+to auto-merge if repository branch-protection checks are required.

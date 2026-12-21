@@ -11,6 +11,7 @@ from scripts.generate_daily_case_study import (
     extract_python_code,
     generate_python_demo,
     generate_daily_case_study,
+    slugify,
     topic_for_run,
     validate_demo_code,
     validate_case_study,
@@ -81,8 +82,19 @@ class DailyCaseStudyTests(unittest.TestCase):
             markdown_path, code_path = outputs
             self.assertTrue(markdown_path.is_file())
             self.assertTrue(code_path.is_file())
+            self.assertEqual(markdown_path.name, "README.md")
+            self.assertEqual(code_path.parent.name, "code")
+            self.assertTrue((code_path.parent / "README.md").is_file())
+            self.assertEqual(
+                markdown_path.parent.parent.name,
+                slugify(topic_for_run(date(2026, 1, 1), "09")),
+            )
             self.assertIn("AI-Generated Daily Case Study", markdown_path.read_text())
             self.assertIn("AI-generated illustrative interview demo", code_path.read_text())
+            self.assertIn(
+                "../README.md",
+                (code_path.parent / "README.md").read_text(encoding="utf-8"),
+            )
             self.assertEqual(request.call_count, 2)
 
     def test_missing_section_is_repaired_once(self) -> None:
@@ -106,10 +118,18 @@ class DailyCaseStudyTests(unittest.TestCase):
     def test_existing_date_skips_without_api_key(self) -> None:
         with TemporaryDirectory() as temporary_directory:
             output_dir = Path(temporary_directory)
-            markdown = output_dir / "2026-01-01-09-existing-case.md"
-            code = output_dir / "2026-01-01-09-existing-case.py"
+            topic_directory = output_dir / slugify(
+                topic_for_run(date(2026, 1, 1), "09")
+            )
+            run_directory = topic_directory / "2026-01-01-09"
+            code_directory = run_directory / "code"
+            code_directory.mkdir(parents=True)
+            markdown = run_directory / "README.md"
+            code = code_directory / "main.py"
+            code_readme = code_directory / "README.md"
             markdown.write_text("already generated", encoding="utf-8")
             code.write_text("print('already generated')", encoding="utf-8")
+            code_readme.write_text("run instructions", encoding="utf-8")
 
             result = generate_daily_case_study(
                 date(2026, 1, 1), "09", output_dir, api_key=None

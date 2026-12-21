@@ -60,6 +60,25 @@ All numbers and parameters below are **hypothetical** and for interview practice
 - **Data Privacy:** Documents contain Personally Identifiable Information (PII) and strict financial data. Data must not be used for third-party model training.
 - **Cost constraint:** Target processing cost of $\le \$0.05$ per page.
 
+## Assumptions, limits, and facts to verify
+
+- The company, document volumes, latency/cost targets, accuracy thresholds, and
+  outcomes in this case are fictional. Treat them as interview assumptions, not
+  industry benchmarks.
+- The named model families and tools are examples to investigate, not verified
+  recommendations for this workload. Before an interview, check current
+  documentation for supported document formats, table/layout features, schema
+  enforcement, latency, deployment options, licensing, privacy, and pricing.
+- Constrained JSON output can enforce a shape, but it does not prove that values
+  are correct. A VLM can still misread or invent fields; arithmetic checks and
+  human review reduce risk but do not guarantee zero errors.
+- Data-residency and retention requirements depend on the chosen provider and
+  contract. Do not claim a provider's data is isolated, not retained, or excluded
+  from training without verifying the current terms.
+- In an interview, present these as design hypotheses and explain how you would
+  validate them with a representative dataset, a baseline, and a measured
+  evaluation before selecting a specific vendor or model.
+
 ---
 
 ## Clarifying questions to ask

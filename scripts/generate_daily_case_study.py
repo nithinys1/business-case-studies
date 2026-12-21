@@ -50,6 +50,7 @@ REQUIRED_HEADINGS = (
     "## Interview scenario",
     "## Problem diagnosis and root cause",
     "## Requirements, constraints, and assumptions",
+    "## Assumptions, limits, and facts to verify",
     "## Clarifying questions to ask",
     "## Problem framing: ML, GenAI, or hybrid?",
     "## Recommended solution and architecture",
@@ -121,6 +122,7 @@ Return detailed Markdown using every heading below exactly once:
 ## Interview scenario
 ## Problem diagnosis and root cause
 ## Requirements, constraints, and assumptions
+## Assumptions, limits, and facts to verify
 ## Clarifying questions to ask
 ## Problem framing: ML, GenAI, or hybrid?
 ## Recommended solution and architecture
@@ -139,6 +141,14 @@ Make the guide useful for a real interview:
 - Explain root-cause hypotheses and what evidence would confirm or reject them.
 - Include realistic constraints, assumptions, and high-value questions a candidate
   should ask before proposing a solution.
+- Separate fictional scenario inputs and target metrics from general engineering
+  guidance. In the facts-to-verify section, list product, licensing, model,
+  privacy, and performance claims that a candidate must confirm from current
+  primary documentation before citing them in an interview.
+- Avoid absolute claims such as "guarantees accuracy", "eliminates hallucinations",
+  or "always scales". Explain residual uncertainty, failure cases, and required
+  validation. Do not invent vendor capabilities or imply a tool meets a business
+  requirement without evidence.
 - Compare a conventional ML approach, an LLM/GenAI approach, and a hybrid
   approach when relevant. Explain why the recommended formulation fits.
 - Show a text architecture/data-flow diagram and trace one request or example
@@ -262,6 +272,27 @@ def extract_python_code(response: str) -> str:
     )
 
 
+def build_code_readme(topic: str, case_date: date, slot: str) -> str:
+    return f"""# Python demo
+
+**Topic:** {topic}
+
+**Practice run:** {case_date.isoformat()} at {slot}:00 India Standard Time
+**Related guide:** [Read the case study](../README.md)
+
+This AI-generated demo uses synthetic data and Python's standard library. It is
+for interview practice, not production use, and does not connect to a real model
+or external service.
+
+Run it from this directory with Python 3.12:
+
+```bash
+python main.py
+```
+
+Review the source before running it."""
+
+
 def generate_python_demo(
     case_date: date, topic: str, article: str, api_key: str
 ) -> str:
@@ -378,18 +409,25 @@ def generate_daily_case_study(
         raise ValueError(f"Unknown run slot: {slot}")
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    file_prefix = f"{case_date.isoformat()}-{slot}-"
-    markdown_exists = next(output_dir.glob(f"{file_prefix}*.md"), None)
-    code_exists = next(output_dir.glob(f"{file_prefix}*.py"), None)
-    if markdown_exists and code_exists:
+    topic = topic_for_run(case_date, slot)
+    topic_directory = output_dir / slugify(topic)
+    run_directory = topic_directory / f"{case_date.isoformat()}-{slot}"
+    markdown_path = run_directory / "README.md"
+    code_directory = run_directory / "code"
+    code_path = code_directory / "main.py"
+    code_readme_path = code_directory / "README.md"
+    expected_outputs = (markdown_path, code_path, code_readme_path)
+    existing_outputs = [path.is_file() for path in expected_outputs]
+    if all(existing_outputs):
         print(
-            f"A case study for {case_date.isoformat()} slot {slot} already exists; "
-            "skipping."
+            f"A case study for {topic} on {case_date.isoformat()} slot {slot} "
+            "already exists; skipping."
         )
         return None
-    if markdown_exists or code_exists:
+    if any(existing_outputs):
         raise RuntimeError(
-            f"Only one output for {case_date.isoformat()} slot {slot} exists; "
+            f"Some outputs for {topic} on {case_date.isoformat()} slot {slot} "
+            "already exist; "
             "resolve the partial output before retrying."
         )
 
@@ -398,7 +436,6 @@ def generate_daily_case_study(
             "GEMINI_API_KEY is not set. Add it as a GitHub Actions repository secret."
         )
 
-    topic = topic_for_run(case_date, slot)
     article = request_case_study(
         build_prompt(case_date, topic), api_key, max_output_tokens=5200
     )
@@ -413,14 +450,14 @@ def generate_daily_case_study(
         "example metrics are illustrative.\n\n"
         f"{article.rstrip()}\n"
     )
-    output_stem = f"{case_date.isoformat()}-{slot}-{slugify(topic)}"
-    markdown_path = output_dir / f"{output_stem}.md"
-    code_path = output_dir / f"{output_stem}.py"
+    code_readme = build_code_readme(topic, case_date, slot)
     created_paths: list[Path] = []
     try:
+        code_directory.mkdir(parents=True, exist_ok=True)
         for path, file_content in (
             (markdown_path, content),
             (code_path, code),
+            (code_readme_path, code_readme),
         ):
             with path.open("x", encoding="utf-8") as file:
                 created_paths.append(path)
@@ -428,14 +465,17 @@ def generate_daily_case_study(
     except FileExistsError:
         for path in created_paths:
             path.unlink(missing_ok=True)
-        print(f"Outputs for {case_date.isoformat()} slot {slot} already exist; skipping.")
+        print(
+            f"Outputs for {case_date.isoformat()} slot {slot} already exist; "
+            "skipping."
+        )
         return None
     except OSError:
         for path in created_paths:
             path.unlink(missing_ok=True)
         raise
 
-    print(f"Generated {markdown_path.name} and {code_path.name}")
+    print(f"Generated {topic_directory.name}/{run_directory.name}")
     return markdown_path, code_path
 
 

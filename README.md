@@ -23,9 +23,18 @@ then opens a pull request and requests auto-merge.
    12:00 PM, 3:00 PM, 6:00 PM, and 9:00 PM India Standard Time. It can also be
    started manually from the **Actions** tab by choosing a run slot.
 
-Each run adds a dated Markdown case study and a matching Python demo under
-`case-studies/`. Topics rotate across classical ML, NLP, GenAI/RAG, LLM
-evaluation and safety, hybrid systems, AI science, and production ML/AI.
+Each run is organized by topic, then date and India-time slot:
+
+```text
+case-studies/<topic-slug>/<YYYY-MM-DD-slot>/
+├── README.md
+└── code/
+    ├── README.md
+    └── main.py
+```
+
+Topics rotate across classical ML, NLP, GenAI/RAG, LLM evaluation and safety,
+hybrid systems, AI science, and production ML/AI.
 
 Each guide explains the scenario and root cause, how to frame the problem,
 architecture and implementation choices, why techniques fit versus

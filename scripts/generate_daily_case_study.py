@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -20,6 +21,7 @@ API_URL = (
     f"{MODEL}:generateContent"
 )
 ROOT = Path(__file__).resolve().parents[1]
+RUN_SLOTS = ("09", "12", "15", "18", "21")
 TOPICS = (
     "ML demand forecasting",
     "recommendation systems",
@@ -42,11 +44,39 @@ REQUIRED_HEADINGS = (
     "## Interview-ready answer",
     "## Follow-up questions",
 )
+SAFE_IMPORTS = {
+    "__future__",
+    "collections",
+    "dataclasses",
+    "datetime",
+    "decimal",
+    "itertools",
+    "json",
+    "math",
+    "random",
+    "re",
+    "statistics",
+    "typing",
+}
+BLOCKED_CALLS = {
+    "__import__",
+    "breakpoint",
+    "compile",
+    "eval",
+    "exec",
+    "input",
+    "open",
+}
 
 
-def topic_for_day(case_date: date) -> str:
-    """Choose a repeatable topic, rotating through the focus areas."""
-    return TOPICS[case_date.toordinal() % len(TOPICS)]
+def topic_for_run(case_date: date, slot: str) -> str:
+    """Choose a repeatable topic for a date and scheduled run slot."""
+    if slot not in RUN_SLOTS:
+        raise ValueError(f"Unknown run slot: {slot}")
+    index = (case_date.toordinal() * len(RUN_SLOTS) + RUN_SLOTS.index(slot)) % len(
+        TOPICS
+    )
+    return TOPICS[index]
 
 
 def slugify(value: str) -> str:
@@ -88,10 +118,37 @@ results. Do not include external citations unless you can provide a real,
 relevant source URL with confidence."""
 
 
-def request_case_study(prompt: str, api_key: str) -> str:
+def build_code_prompt(case_date: date, topic: str, article: str) -> str:
+    return f"""Create a small, runnable Python 3.12 demonstration of the core
+technical approach in this fictional AI/ML interview case study.
+
+Practice date: {case_date.isoformat()}
+Focus area: {topic}
+
+Use only Python's standard library and deterministic synthetic data. The demo
+must illustrate one concrete part of the solution and print a concise result.
+Do not use network access, external services, environment variables, secrets,
+filesystem access or writes, shell/process execution, or third-party packages.
+Do not use eval, exec, compile, __import__, input, or open. Put runnable work
+inside a main() function and call it under a __main__ guard.
+
+Return exactly one fenced Python code block and no other text. Keep the script
+concise. The repository will syntax-check it but will not execute generated
+code automatically.
+
+Case study:
+{article}"""
+
+
+def request_case_study(
+    prompt: str, api_key: str, max_output_tokens: int = 2200
+) -> str:
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2200},
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": max_output_tokens,
+        },
     }
     request = Request(
         API_URL,
@@ -140,6 +197,61 @@ def missing_headings(text: str) -> list[str]:
     ]
 
 
+def extract_python_code(response: str) -> str:
+    blocks = re.findall(
+        r"```(?:python|py)\s*\r?\n(.*?)```",
+        response,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if len(blocks) != 1:
+        raise RuntimeError("Generated demo must contain exactly one Python code block.")
+
+    code = blocks[0].strip()
+    validate_demo_code(code)
+    return (
+        "# AI-generated illustrative interview demo. Review before running.\n"
+        f"{code}\n"
+    )
+
+
+def validate_demo_code(code: str) -> None:
+    if not code.strip():
+        raise RuntimeError("Generated Python demo is empty.")
+    if len(code) > 15_000:
+        raise RuntimeError("Generated Python demo is unexpectedly large.")
+
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as error:
+        raise RuntimeError(
+            f"Generated Python demo has invalid syntax: {error}"
+        ) from error
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules = [alias.name.split(".")[0] for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            modules = [(node.module or "").split(".")[0]]
+        else:
+            modules = []
+
+        forbidden = [module for module in modules if module not in SAFE_IMPORTS]
+        if forbidden:
+            raise RuntimeError(
+                "Generated Python demo imports unsupported module(s): "
+                + ", ".join(forbidden)
+            )
+
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in BLOCKED_CALLS
+        ):
+            raise RuntimeError(
+                f"Generated Python demo uses blocked function: {node.func.id}"
+            )
+
+
 def validate_case_study(text: str) -> None:
     missing = missing_headings(text)
     if missing:
@@ -182,39 +294,74 @@ Draft:
 
 
 def generate_daily_case_study(
-    case_date: date, output_dir: Path, api_key: str | None
-) -> Path | None:
+    case_date: date, slot: str, output_dir: Path, api_key: str | None
+) -> tuple[Path, Path] | None:
+    if slot not in RUN_SLOTS:
+        raise ValueError(f"Unknown run slot: {slot}")
+
     output_dir.mkdir(parents=True, exist_ok=True)
-    if next(output_dir.glob(f"{case_date.isoformat()}-*.md"), None):
-        print(f"A case study for {case_date.isoformat()} already exists; skipping.")
+    file_prefix = f"{case_date.isoformat()}-{slot}-"
+    markdown_exists = next(output_dir.glob(f"{file_prefix}*.md"), None)
+    code_exists = next(output_dir.glob(f"{file_prefix}*.py"), None)
+    if markdown_exists and code_exists:
+        print(
+            f"A case study for {case_date.isoformat()} slot {slot} already exists; "
+            "skipping."
+        )
         return None
+    if markdown_exists or code_exists:
+        raise RuntimeError(
+            f"Only one output for {case_date.isoformat()} slot {slot} exists; "
+            "resolve the partial output before retrying."
+        )
 
     if not api_key:
         raise RuntimeError(
             "GEMINI_API_KEY is not set. Add it as a GitHub Actions repository secret."
         )
 
-    topic = topic_for_day(case_date)
+    topic = topic_for_run(case_date, slot)
     article = request_case_study(build_prompt(case_date, topic), api_key)
     article = complete_case_study(article, case_date, topic, api_key)
+    code_response = request_case_study(
+        build_code_prompt(case_date, topic, article),
+        api_key,
+        max_output_tokens=1800,
+    )
+    code = extract_python_code(code_response)
 
     content = (
-        f"# Daily Case Study: {topic}\n\n"
+        f"# AI-Generated Daily Case Study: {topic}\n\n"
         f"**Practice date:** {case_date.isoformat()}  \n"
+        f"**Run slot:** {slot}:00 India Standard Time  \n"
         "**Disclosure:** AI-generated interview practice; scenario and "
         "example metrics are illustrative.\n\n"
         f"{article.rstrip()}\n"
     )
-    output_path = output_dir / f"{case_date.isoformat()}-{slugify(topic)}.md"
+    output_stem = f"{case_date.isoformat()}-{slot}-{slugify(topic)}"
+    markdown_path = output_dir / f"{output_stem}.md"
+    code_path = output_dir / f"{output_stem}.py"
+    created_paths: list[Path] = []
     try:
-        with output_path.open("x", encoding="utf-8") as file:
-            file.write(content)
+        for path, file_content in (
+            (markdown_path, content),
+            (code_path, code),
+        ):
+            with path.open("x", encoding="utf-8") as file:
+                created_paths.append(path)
+                file.write(file_content)
     except FileExistsError:
-        print(f"{output_path.name} already exists; skipping.")
+        for path in created_paths:
+            path.unlink(missing_ok=True)
+        print(f"Outputs for {case_date.isoformat()} slot {slot} already exist; skipping.")
         return None
+    except OSError:
+        for path in created_paths:
+            path.unlink(missing_ok=True)
+        raise
 
-    print(f"Generated {output_path.relative_to(ROOT)}")
-    return output_path
+    print(f"Generated {markdown_path.name} and {code_path.name}")
+    return markdown_path, code_path
 
 
 def main() -> int:
@@ -222,6 +369,12 @@ def main() -> int:
     parser.add_argument(
         "--date",
         help="Practice date in YYYY-MM-DD format (defaults to today's India date).",
+    )
+    parser.add_argument(
+        "--slot",
+        choices=RUN_SLOTS,
+        default=os.environ.get("CASE_SLOT", "09"),
+        help="India-time run slot: 09, 12, 15, 18, or 21.",
     )
     parser.add_argument(
         "--output-dir",
@@ -243,7 +396,7 @@ def main() -> int:
             else ROOT / args.output_dir
         )
         generate_daily_case_study(
-            case_date, output_dir, os.environ.get("GEMINI_API_KEY")
+            case_date, args.slot, output_dir, os.environ.get("GEMINI_API_KEY")
         )
     except (ValueError, RuntimeError) as error:
         print(f"Error: {error}", file=sys.stderr)

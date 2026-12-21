@@ -3,11 +3,22 @@ name: Daily AI case study
 on:
   schedule:
     - cron: "30 3 * * *"
+    - cron: "30 6 * * *"
+    - cron: "30 9 * * *"
+    - cron: "30 12 * * *"
+    - cron: "30 15 * * *"
   workflow_dispatch:
-
-permissions:
-  contents: write
-  pull-requests: write
+    inputs:
+      slot:
+        description: India-time case-study slot
+        required: true
+        type: choice
+        options:
+          - "09"
+          - "12"
+          - "15"
+          - "18"
+          - "21"
 
 concurrency:
   group: daily-case-study
@@ -16,29 +27,89 @@ concurrency:
 jobs:
   generate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Generate a case study
+      - name: Select India-time run slot
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_SLOT: ${{ inputs.slot }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            case "$SCHEDULE" in
+              "30 3 * * *") slot="09" ;;
+              "30 6 * * *") slot="12" ;;
+              "30 9 * * *") slot="15" ;;
+              "30 12 * * *") slot="18" ;;
+              "30 15 * * *") slot="21" ;;
+              *) echo "Unexpected schedule: $SCHEDULE" >&2; exit 1 ;;
+            esac
+          else
+            slot="$MANUAL_SLOT"
+          fi
+          echo "CASE_SLOT=$slot" >> "$GITHUB_ENV"
+
+      - name: Generate the case study and Python demo
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python scripts/generate_daily_case_study.py
+        run: >-
+          python scripts/generate_daily_case_study.py
+          --slot "$CASE_SLOT"
+          --output-dir "${{ runner.temp }}/generated-case-study"
 
-      - name: Open a pull request
+      - name: Upload generated files
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-case-study
+          path: ${{ runner.temp }}/generated-case-study/*
+          if-no-files-found: error
+
+  publish:
+    needs: generate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download generated files
+        uses: actions/download-artifact@v4
+        with:
+          name: daily-case-study
+          path: case-studies
+
+      - name: Create a pull request
+        id: create-pr
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: automation/daily-case-study-${{ github.run_id }}
           delete-branch: true
-          commit-message: "docs: add daily AI case study"
-          title: "Daily AI/ML case study"
+          commit-message: "docs: add AI-generated case study and demo"
+          title: "AI-generated case study and Python demo"
           body: |
-            Adds today's AI/ML interview case study.
+            Adds an AI-generated interview case study and illustrative Python demo.
 
-            This content was generated for interview practice. Please review its assumptions and solution before merging.
+            The generated Python is syntax-checked but not executed by this workflow. Review the assumptions and code before relying on them.
+
+      - name: Enable auto-merge
+        if: steps.create-pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
+        run: gh pr merge "$PR_NUMBER" --auto --squash

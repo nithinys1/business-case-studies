@@ -6,18 +6,23 @@ from unittest.mock import patch
 
 from scripts.generate_daily_case_study import (
     REQUIRED_HEADINGS,
+    RUN_SLOTS,
     complete_case_study,
+    extract_python_code,
     generate_daily_case_study,
-    topic_for_day,
+    topic_for_run,
+    validate_demo_code,
     validate_case_study,
 )
 
 
 class DailyCaseStudyTests(unittest.TestCase):
-    def test_topics_rotate_deterministically(self) -> None:
-        start = date(2026, 1, 1)
-        self.assertEqual(topic_for_day(start), topic_for_day(start))
-        self.assertNotEqual(topic_for_day(start), topic_for_day(date(2026, 1, 2)))
+    def test_each_daily_slot_gets_a_deterministic_topic(self) -> None:
+        case_date = date(2026, 1, 1)
+        topics = [topic_for_run(case_date, slot) for slot in RUN_SLOTS]
+
+        self.assertEqual(topics, [topic_for_run(case_date, slot) for slot in RUN_SLOTS])
+        self.assertEqual(len(set(topics)), len(RUN_SLOTS))
 
     def test_validation_requires_all_interview_sections(self) -> None:
         complete = "\n\n".join(REQUIRED_HEADINGS)
@@ -28,6 +33,38 @@ class DailyCaseStudyTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "missing required sections"):
             validate_case_study("## Scenario")
+
+    def test_python_demo_is_extracted_and_statically_checked(self) -> None:
+        code = "def main():\n    print('demo')\n\nif __name__ == '__main__':\n    main()"
+        result = extract_python_code(f"```python\n{code}\n```")
+
+        self.assertIn("AI-generated illustrative interview demo", result)
+        with self.assertRaisesRegex(RuntimeError, "unsupported module"):
+            validate_demo_code("import subprocess")
+        with self.assertRaisesRegex(RuntimeError, "blocked function"):
+            validate_demo_code("open('private.txt')")
+
+    def test_generation_writes_markdown_and_python_pair(self) -> None:
+        article = "\n\n".join(REQUIRED_HEADINGS)
+        code = "```python\nprint('synthetic demo')\n```"
+
+        with TemporaryDirectory() as temporary_directory:
+            output_dir = Path(temporary_directory)
+            with patch(
+                "scripts.generate_daily_case_study.request_case_study",
+                side_effect=[article, code],
+            ) as request:
+                outputs = generate_daily_case_study(
+                    date(2026, 1, 1), "09", output_dir, api_key="test-key"
+                )
+
+            self.assertIsNotNone(outputs)
+            markdown_path, code_path = outputs
+            self.assertTrue(markdown_path.is_file())
+            self.assertTrue(code_path.is_file())
+            self.assertIn("AI-Generated Daily Case Study", markdown_path.read_text())
+            self.assertIn("AI-generated illustrative interview demo", code_path.read_text())
+            self.assertEqual(request.call_count, 2)
 
     def test_missing_section_is_repaired_once(self) -> None:
         missing_heading = "## Follow-up questions"
@@ -50,21 +87,23 @@ class DailyCaseStudyTests(unittest.TestCase):
     def test_existing_date_skips_without_api_key(self) -> None:
         with TemporaryDirectory() as temporary_directory:
             output_dir = Path(temporary_directory)
-            existing = output_dir / "2026-01-01-existing-case.md"
-            existing.write_text("already generated", encoding="utf-8")
+            markdown = output_dir / "2026-01-01-09-existing-case.md"
+            code = output_dir / "2026-01-01-09-existing-case.py"
+            markdown.write_text("already generated", encoding="utf-8")
+            code.write_text("print('already generated')", encoding="utf-8")
 
             result = generate_daily_case_study(
-                date(2026, 1, 1), output_dir, api_key=None
+                date(2026, 1, 1), "09", output_dir, api_key=None
             )
 
             self.assertIsNone(result)
-            self.assertEqual(existing.read_text(encoding="utf-8"), "already generated")
+            self.assertEqual(markdown.read_text(encoding="utf-8"), "already generated")
 
     def test_missing_api_key_fails_clearly(self) -> None:
         with TemporaryDirectory() as temporary_directory:
             with self.assertRaisesRegex(RuntimeError, "GEMINI_API_KEY is not set"):
                 generate_daily_case_study(
-                    date(2026, 1, 1), Path(temporary_directory), api_key=None
+                    date(2026, 1, 1), "09", Path(temporary_directory), api_key=None
                 )
 
 

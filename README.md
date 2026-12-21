@@ -2,10 +2,10 @@
 
 ## Daily AI/ML case studies
 
-This repository can generate one AI/ML/GenAI interview case study each day.
-The scheduled GitHub Actions workflow uses Gemini 3.5 Flash-Lite's free API
-tier and opens a pull request so the generated content can be reviewed before
-it is merged.
+This repository can generate five AI/ML/GenAI interview case studies and
+illustrative Python demos each day. The scheduled GitHub Actions workflow uses
+Gemini 3.5 Flash-Lite's free API tier, validates the Markdown and Python syntax,
+then opens a pull request and requests auto-merge.
 
 ### One-time setup
 
@@ -18,10 +18,13 @@ it is merged.
    Never add the key to a source file or commit it.
 4. Under **Settings → Actions → General**, allow GitHub Actions to create pull
    requests.
-5. Ensure Actions is enabled for the repository. The workflow runs daily at
-   9:00 AM India Standard Time and can also be started manually from the
-   **Actions** tab.
+5. Under **Settings → General → Pull Requests**, enable **Allow auto-merge**.
+6. Ensure Actions is enabled for the repository. The workflow runs at 9:00 AM,
+   12:00 PM, 3:00 PM, 6:00 PM, and 9:00 PM India Standard Time. It can also be
+   started manually from the **Actions** tab by choosing a run slot.
 
-Each run adds a dated Markdown case study under `case-studies/` and opens a PR.
-Review factual claims and the proposed solution before merging; scenarios and
-metrics are intended as interview practice, not verified real-world results.
+Each run adds a dated Markdown case study and a matching Python demo under
+`case-studies/`. Topics rotate across the focus areas in the generator. Generated
+Python is syntax-checked but never executed by the workflow. The PR is identified
+as AI-generated; review the claims and demo before relying on them. GitHub may
+wait to auto-merge if repository branch-protection checks are required.

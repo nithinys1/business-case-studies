@@ -1,0 +1,44 @@
+name: Daily AI case study
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: daily-case-study
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate a case study
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python scripts/generate_daily_case_study.py
+
+      - name: Open a pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/daily-case-study-${{ github.run_id }}
+          delete-branch: true
+          commit-message: "docs: add daily AI case study"
+          title: "Daily AI/ML case study"
+          body: |
+            Adds today's AI/ML interview case study.
+
+            This content was generated for interview practice. Please review its assumptions and solution before merging.

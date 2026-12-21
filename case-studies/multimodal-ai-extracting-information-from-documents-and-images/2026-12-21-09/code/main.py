@@ -1,107 +1,93 @@
 # AI-generated illustrative interview demo. Review before running.
-"""
-Demonstration of the core hybrid multimodal extraction and deterministic guardrail
-approach for Aegis Financial Logistics.
-
-This script simulates:
-1. Receiving structured spatial tokens/layout representation from a document parser.
-2. Performing semantic extraction into a strict schema.
-3. Executing deterministic guardrails (arithmetic cross-checks, currency validation)
-   to catch probabilistic hallucinations before persistence or auto-approval.
-"""
-
-import json
-from typing import Any, Dict, List
+from dataclasses import dataclass
+from typing import List, Dict, Any
 
 
-def mock_vlm_extraction_step(layout_tokens: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Simulate a VLM extracting structured key-value pairs and line items
+@dataclass
+class LineItem:
+    description: str
+    quantity: int
+    unit_price: float
+    total_price: float
 
-    from layout tokens and visual elements under schema constraints.
+
+@dataclass
+class InvoiceExtraction:
+    invoice_number: str
+    date: str
+    shipper: str
+    destination: str
+    line_items: List[LineItem]
+    surcharge: float
+    grand_total: float
+
+
+def validate_invoice(extraction: InvoiceExtraction) -> Dict[str, Any]:
     """
-    # In a full production system, this is where the VLM output constrained
-    # by a JSON schema / grammar decoder would be generated.
-    extracted_data = {
-        "vendor": "Aegis Supplies Co.",
-        "currency": "USD",
-        "line_items": [
-            {"description": "Widget A", "quantity": 10, "unit_price": 50.00, "total": 500.00},
-            {"description": "Widget B", "quantity": 5, "unit_price": 20.00, "total": 100.00},
-        ],
-        "subtotal": 600.00,
-    }
-    return extracted_data
-
-
-def run_deterministic_guardrails(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Execute programmatic validation checks (arithmetic consistency, currency validation)
-
-    to eliminate silent hallucinations in numeric financial fields.
+    Performs deterministic validation checks on the extracted invoice data:
+    1. Verifies that each line item's total matches quantity * unit_price.
+    2. Verifies that the sum of line items plus surcharge equals the grand total.
     """
-    errors: List[str] = []
-    line_items = data.get("line_items", [])
-    reported_subtotal = data.get("subtotal", 0.0)
-    currency = data.get("currency", "")
-
-    # Validate currency code
-    valid_currencies = {"USD", "EUR", "GBP", "CAD"}
-    if currency not in valid_currencies:
-        errors.append(f"Invalid or unsupported currency code: {currency}")
-
+    errors = []
     calculated_subtotal = 0.0
-    for idx, item in enumerate(line_items):
-        qty = item.get("quantity", 0)
-        unit_price = item.get("unit_price", 0.0)
-        line_total = item.get("total", 0.0)
 
-        expected_line_total = qty * unit_price
-        # Floating point tolerance check
-        if abs(expected_line_total - line_total) > 1e-2:
+    for idx, item in enumerate(extraction.line_items):
+        expected_total = item.quantity * item.unit_price
+        # Using a small epsilon for floating-point comparison
+        if abs(expected_total - item.total_price) > 1e-2:
             errors.append(
-                f"Line item {idx+1} math mismatch: {qty} * {unit_price} = {expected_line_total}, "
-                f"but extracted total was {line_total}"
+                f"Line item {idx} math mismatch: {item.quantity} * {item.unit_price} "
+                f"= {expected_total}, but got {item.total_price}"
             )
-        calculated_subtotal += line_total
+        calculated_subtotal += item.total_price
 
-    if abs(calculated_subtotal - reported_subtotal) > 1e-2:
+    expected_grand_total = calculated_subtotal + extraction.surcharge
+    if abs(expected_grand_total - extraction.grand_total) > 1e-2:
         errors.append(
-            f"Subtotal mismatch: sum of line items ({calculated_subtotal}) "
-            f"does not match reported subtotal ({reported_subtotal})"
+            f"Grand total mismatch: subtotal ({calculated_subtotal}) + surcharge ({extraction.surcharge}) "
+            f"= {expected_grand_total}, but got {extraction.grand_total}"
         )
 
     is_valid = len(errors) == 0
     return {
         "is_valid": is_valid,
         "errors": errors,
-        "calculated_subtotal": calculated_subtotal,
+        "calculated_grand_total": expected_grand_total
     }
 
 
 def main() -> None:
-    print("=== Aegis Financial Logistics: Multimodal Extraction Guardrail Demo ===")
+    # Simulate parsed output from a Vision-Language Model
+    sample_extraction = InvoiceExtraction(
+        invoice_number="99823",
+        date="2026-12-15",
+        shipper="Acme Cargo Ltd.",
+        destination="Port of Rotterdam",
+        line_items=[
+            LineItem(
+                description="Industrial Pump (Model X)",
+                quantity=4,
+                unit_price=1250.0,
+                total_price=5000.0
+            )
+        ],
+        surcharge=150.0,
+        grand_total=5150.0
+    )
 
-    # Synthetic layout tokens simulating the output of visual layout parsing
-    synthetic_layout_tokens = [
-        {"type": "header", "text": "Aegis Supplies Co. Commercial Invoice"},
-        {"type": "table", "bbox": [100, 200, 500, 400], "content": "Line items table region"},
-        {"type": "total", "bbox": [400, 410, 500, 430], "text": "Subtotal: $600.00"},
-    ]
+    print("Running Hybrid Validation Engine Demonstration...")
+    result = validate_invoice(sample_extraction)
 
-    print("\n1. Running VLM semantic extraction with strict schema enforcement...")
-    extracted_payload = mock_vlm_extraction_step(synthetic_layout_tokens)
-    print("Extracted Payload:")
-    print(json.dumps(extracted_payload, indent=2))
-
-    print("\n2. Executing deterministic guardrails...")
-    validation_result = run_deterministic_guardrails(extracted_payload)
-
-    print("Validation Results:")
-    print(json.dumps(validation_result, indent=2))
-
-    if validation_result["is_valid"]:
-        print("\n[SUCCESS] Guardrails passed. Routing document to auto-approve workflow.")
+    print(f"Invoice Number: {sample_extraction.invoice_number}")
+    print(f"Validation Status: {'PASS' if result['is_valid'] else 'FAIL'}")
+    print(f"Calculated Grand Total: ${result['calculated_grand_total']:.2f}")
+    
+    if result["errors"]:
+        print("Validation Errors:")
+        for err in result["errors"]:
+            print(f" - {err}")
     else:
-        print("\n[FAILURE] Guardrails failed. Routing document to HITL review queue.")
+        print("Deterministic validation passed successfully. Routing directly to ERP.")
 
 
 if __name__ == "__main__":

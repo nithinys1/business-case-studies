@@ -131,8 +131,17 @@ def request_case_study(prompt: str, api_key: str) -> str:
     return text
 
 
+def missing_headings(text: str) -> list[str]:
+    present = {line.strip().casefold() for line in text.splitlines()}
+    return [
+        heading
+        for heading in REQUIRED_HEADINGS
+        if heading.casefold() not in present
+    ]
+
+
 def validate_case_study(text: str) -> None:
-    missing = [heading for heading in REQUIRED_HEADINGS if heading not in text]
+    missing = missing_headings(text)
     if missing:
         raise RuntimeError(
             "Generated case study is missing required sections: "
@@ -140,6 +149,36 @@ def validate_case_study(text: str) -> None:
         )
     if len(text) > 30_000:
         raise RuntimeError("Generated case study is unexpectedly large.")
+
+
+def complete_case_study(
+    article: str, case_date: date, topic: str, api_key: str
+) -> str:
+    missing = missing_headings(article)
+    if missing:
+        print(
+            "The first draft omitted required sections; requesting one repair: "
+            + ", ".join(missing)
+        )
+        missing_sections = "\n".join(missing)
+        prompt = f"""The draft below is missing these required sections:
+{missing_sections}
+
+Return only the missing Markdown sections, using each heading exactly as shown.
+Make the content specific to the interview scenario and solution in the draft.
+Keep it concise, do not repeat existing sections, invent sources, or present
+illustrative metrics as real results.
+
+Practice date: {case_date.isoformat()}
+Focus area: {topic}
+
+Draft:
+{article}"""
+        repair = request_case_study(prompt, api_key)
+        article = f"{article.rstrip()}\n\n{repair.strip()}"
+
+    validate_case_study(article)
+    return article
 
 
 def generate_daily_case_study(
@@ -157,7 +196,7 @@ def generate_daily_case_study(
 
     topic = topic_for_day(case_date)
     article = request_case_study(build_prompt(case_date, topic), api_key)
-    validate_case_study(article)
+    article = complete_case_study(article, case_date, topic, api_key)
 
     content = (
         f"# Daily Case Study: {topic}\n\n"

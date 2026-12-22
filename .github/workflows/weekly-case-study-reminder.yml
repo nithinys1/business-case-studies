@@ -1,9 +1,9 @@
-name: Daily portfolio reminder
+name: Weekly AI portfolio reminder
 
 on:
   schedule:
-    # GitHub Actions cron is UTC; this is 9:00 AM India Standard Time.
-    - cron: "30 3 * * *"
+    # GitHub Actions cron is UTC; this is Monday at 9:00 AM India Standard Time.
+    - cron: "30 3 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Send portfolio reminder
+      - name: Send weekly research lead and reminder
         env:
           REMINDER_TO_EMAIL: ${{ secrets.REMINDER_TO_EMAIL }}
           REMINDER_GMAIL_USERNAME: ${{ secrets.REMINDER_GMAIL_USERNAME }}

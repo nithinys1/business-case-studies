@@ -46,12 +46,15 @@ The PR and files are identified as AI-generated. Review technical claims and
 code before relying on them. Gemini free-tier limits apply, and GitHub may wait
 to auto-merge if repository branch-protection checks are required.
 
-## Daily email reminder for the weekly portfolio
+## Weekly email reminder for the portfolio
 
-The separate `Daily portfolio reminder` workflow sends one email at 9:00 AM
-India Standard Time to remind you to prepare and manually publish a reviewed
-case study in [ai-engineering-case-studies](https://github.com/nithinys1/ai-engineering-case-studies).
-It does not generate content or push changes.
+The separate `Weekly AI portfolio reminder` workflow sends one email each
+Monday at 9:00 AM India Standard Time. It includes a recent paper from arXiv's
+AI/ML categories as a research lead, a short abstract excerpt, a source link,
+and prompts for turning the topic into a manually researched case study in
+[ai-engineering-case-studies](https://github.com/nithinys1/ai-engineering-case-studies).
+This is a research hint, not a verified production incident. The workflow does
+not generate content or push changes.
 
 ### One-time email setup
 
@@ -65,6 +68,15 @@ these repository secrets under **Settings → Secrets and variables → Actions*
    passwords, and the option may be unavailable for some account types.
 
 Do not put email addresses or mail credentials in workflow files or commit
-them. After adding the secrets, run `Daily portfolio reminder` once manually
+them. After adding the secrets, run `Weekly AI portfolio reminder` once manually
 from the **Actions** tab to verify delivery. If it fails, check that the Gmail
 account permits app passwords and that all three secrets are set correctly.
+
+After each daily case-study pull request is merged, the publishing workflow
+uses the same secrets to send a separate email. Its subject contains the
+topic; the message includes the full case-study guide, demo README, Python
+source, and direct links in readable plain text. The generator has five daily
+slots, so this can send up to five long case-study emails per day in addition
+to the weekly reminder.
+The publishing job waits up to 10 minutes for auto-merge; if it is still
+pending after that, no publication email is sent by that run.

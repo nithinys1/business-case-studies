@@ -78,6 +78,7 @@ jobs:
   publish:
     needs: generate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
       pull-requests: write
@@ -91,7 +92,34 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: daily-case-study
-          path: case-studies
+          path: ${{ runner.temp }}/generated-case-study
+
+      - name: Prepare generated case study
+        id: case-study
+        shell: bash
+        run: |
+          source_dir="$RUNNER_TEMP/generated-case-study"
+          markdown="$(find "$source_dir" -mindepth 3 -maxdepth 3 -type f -name README.md -print -quit)"
+          if [[ -z "$markdown" ]]; then
+            echo "Generated case study README.md was not found." >&2
+            exit 1
+          fi
+
+          title="$(sed -n 's/^# //p' "$markdown" | head -n 1 | tr -d '\r')"
+          if [[ -z "$title" ]]; then
+            echo "Generated case study has no top-level heading." >&2
+            exit 1
+          fi
+
+          case_path="${markdown#"$source_dir"/}"
+          case_directory="${case_path%/README.md}"
+          mkdir -p case-studies
+          cp -R "$source_dir/." case-studies/
+          {
+            printf 'title=%s\n' "$title"
+            printf 'path=%s\n' "$case_path"
+            printf 'directory=%s\n' "$case_directory"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create a pull request
         id: create-pr
@@ -99,11 +127,15 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: automation/daily-case-study-${{ github.run_id }}
+          base: main
           delete-branch: true
           commit-message: "docs: add AI-generated case study and demo"
-          title: "AI-generated case study and Python demo"
+          title: "AI case study: ${{ steps.case-study.outputs.title }}"
           body: |
             Adds an AI-generated interview case study and illustrative Python demo.
+
+            Case study: ${{ steps.case-study.outputs.title }}
+            Read: https://github.com/${{ github.repository }}/blob/main/case-studies/${{ steps.case-study.outputs.path }}
 
             The generated Python is syntax-checked but not executed by this workflow. Review the assumptions and code before relying on them.
 
@@ -113,3 +145,41 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
         run: gh pr merge "$PR_NUMBER" --auto --squash
+
+      - name: Wait for pull request merge
+        if: steps.create-pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
+        shell: bash
+        run: |
+          for attempt in $(seq 1 60); do
+            merged_at="$(gh pr view "$PR_NUMBER" --json mergedAt --jq '.mergedAt // ""')"
+            if [[ -n "$merged_at" ]]; then
+              echo "Pull request merged at $merged_at."
+              exit 0
+            fi
+
+            state="$(gh pr view "$PR_NUMBER" --json state --jq '.state')"
+            if [[ "$state" != "OPEN" ]]; then
+              echo "Pull request closed without being merged." >&2
+              exit 1
+            fi
+
+            sleep 10
+          done
+
+          echo "Pull request was not merged within 10 minutes; no email was sent." >&2
+          exit 1
+
+      - name: Email merged case-study details
+        if: steps.create-pr.outputs.pull-request-number != ''
+        env:
+          REMINDER_TO_EMAIL: ${{ secrets.REMINDER_TO_EMAIL }}
+          REMINDER_GMAIL_USERNAME: ${{ secrets.REMINDER_GMAIL_USERNAME }}
+          REMINDER_GMAIL_APP_PASSWORD: ${{ secrets.REMINDER_GMAIL_APP_PASSWORD }}
+          CASE_STUDY_TITLE: ${{ steps.case-study.outputs.title }}
+          CASE_STUDY_DIR: case-studies/${{ steps.case-study.outputs.directory }}
+          CASE_STUDY_URL: https://github.com/${{ github.repository }}/blob/main/case-studies/${{ steps.case-study.outputs.path }}
+          PULL_REQUEST_URL: ${{ steps.create-pr.outputs.pull-request-url }}
+        run: python scripts/send_case_study_reminder.py --published

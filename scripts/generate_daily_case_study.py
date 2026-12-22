@@ -199,12 +199,15 @@ Case study:
 
 
 def request_case_study(
-    prompt: str, api_key: str, max_output_tokens: int = 2200
+    prompt: str,
+    api_key: str,
+    max_output_tokens: int = 2200,
+    temperature: float = 0.7,
 ) -> str:
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {
-            "temperature": 0.7,
+            "temperature": temperature,
             "maxOutputTokens": max_output_tokens,
         },
     }
@@ -297,11 +300,21 @@ def generate_python_demo(
     case_date: date, topic: str, article: str, api_key: str
 ) -> str:
     prompt = build_code_prompt(case_date, topic, article)
-    response = request_case_study(prompt, api_key, max_output_tokens=1800)
+    response = request_case_study(
+        prompt, api_key, max_output_tokens=1800, temperature=0.2
+    )
+    last_error: RuntimeError | None = None
     try:
         return extract_python_code(response)
     except RuntimeError as error:
-        print(f"The first Python demo failed validation; requesting one repair: {error}")
+        last_error = error
+
+    max_repairs = 2
+    for repair_number in range(1, max_repairs + 1):
+        print(
+            f"Python demo failed validation; requesting repair "
+            f"{repair_number}/{max_repairs}: {last_error}"
+        )
         repair_prompt = f"""Rewrite this rejected Python demo as valid, concise
 Python 3.12 for the interview topic "{topic}".
 
@@ -309,18 +322,30 @@ Use only the standard library and deterministic synthetic data. Do not use
 network access, external services, environment variables, secrets, filesystem
 access or writes, shell/process execution, third-party packages, eval, exec,
 compile, __import__, input, or open. Put runnable work inside main() and call it
-under a __main__ guard.
+under a __main__ guard. Return exactly one fenced Python code block, with no
+prose or other code blocks.
 
 The previous demo failed static validation with this error:
-{error}
+{last_error}
 
-Return exactly one fenced Python code block and no other text. Correct this
-previous response:
+Correct this previous response:
 {response}"""
         repaired_response = request_case_study(
-            repair_prompt, api_key, max_output_tokens=1800
+            repair_prompt,
+            api_key,
+            max_output_tokens=1800,
+            temperature=0.2,
         )
-        return extract_python_code(repaired_response)
+        try:
+            return extract_python_code(repaired_response)
+        except RuntimeError as error:
+            last_error = error
+            response = repaired_response
+
+    raise RuntimeError(
+        f"Generated Python demo failed validation after {max_repairs} repairs: "
+        f"{last_error}"
+    ) from last_error
 
 
 def validate_demo_code(code: str) -> None:

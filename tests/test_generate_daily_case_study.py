@@ -64,6 +64,25 @@ class DailyCaseStudyTests(unittest.TestCase):
         self.assertIn("print('valid demo')", result)
         self.assertEqual(request.call_count, 2)
 
+    def test_invalid_repair_gets_a_second_repair(self) -> None:
+        rejected = "```python\nThis is not valid Python\n```"
+        second_rejected = "```python\nStill not valid Python\n```"
+        repaired = "```python\nprint('valid after another repair')\n```"
+
+        with patch(
+            "scripts.generate_daily_case_study.request_case_study",
+            side_effect=[rejected, second_rejected, repaired],
+        ) as request:
+            result = generate_python_demo(
+                date(2026, 1, 1),
+                "GenAI: RAG",
+                "A fictional retrieval case.",
+                "test-key",
+            )
+
+        self.assertIn("print('valid after another repair')", result)
+        self.assertEqual(request.call_count, 3)
+
     def test_generation_writes_markdown_and_python_pair(self) -> None:
         article = "\n\n".join(REQUIRED_HEADINGS)
         code = "```python\nprint('synthetic demo')\n```"

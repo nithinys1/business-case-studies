@@ -111,12 +111,24 @@ jobs:
             exit 1
           fi
 
+          code_readme="$(dirname "$markdown")/code/README.md"
+          if [[ ! -f "$code_readme" ]]; then
+            echo "Generated Python demo README.md was not found." >&2
+            exit 1
+          fi
+          topic="$(sed -n 's/^\*\*Topic:\*\*[[:space:]]*//p' "$code_readme" | head -n 1 | tr -d '\r')"
+          if [[ -z "$topic" ]]; then
+            echo "Generated Python demo README.md has no topic." >&2
+            exit 1
+          fi
+
           case_path="${markdown#"$source_dir"/}"
           case_directory="${case_path%/README.md}"
           mkdir -p case-studies
           cp -R "$source_dir/." case-studies/
           {
             printf 'title=%s\n' "$title"
+            printf 'topic=%s\n' "$topic"
             printf 'path=%s\n' "$case_path"
             printf 'directory=%s\n' "$case_directory"
           } >> "$GITHUB_OUTPUT"
@@ -129,12 +141,12 @@ jobs:
           branch: automation/daily-case-study-${{ github.run_id }}
           base: main
           delete-branch: true
-          commit-message: "docs: add AI-generated case study and demo"
-          title: "AI case study: ${{ steps.case-study.outputs.title }}"
+          commit-message: "AI/ML case study: ${{ steps.case-study.outputs.topic }}"
+          title: "AI/ML case study: ${{ steps.case-study.outputs.topic }}"
           body: |
             Adds an AI-generated interview case study and illustrative Python demo.
 
-            Case study: ${{ steps.case-study.outputs.title }}
+            Case study: ${{ steps.case-study.outputs.topic }}
             Read: https://github.com/${{ github.repository }}/blob/main/case-studies/${{ steps.case-study.outputs.path }}
 
             The generated Python is syntax-checked but not executed by this workflow. Review the assumptions and code before relying on them.

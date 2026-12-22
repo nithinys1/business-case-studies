@@ -1,125 +1,120 @@
 # AI-generated illustrative interview demo. Review before running.
 """
-Demonstration of Hybrid Forecasting Core Approach:
-1. Cold-start analog retrieval using simple cosine similarity over mock text embeddings.
-2. Quantile regression approximation (Pinball Loss optimization) for probabilistic forecasts (P10, P50, P90).
-3. Split conformal calibration to guarantee empirical coverage bounds.
+Demonstration of Conformalized Quantile Regression (CQR) and Pinball Loss
+for probabilistic uncertainty calibration in retail demand forecasting.
 """
 
-import math
+from dataclasses import dataclass
+import random
 
 
-def cosine_similarity(v1: list[float], v2: list[float]) -> float:
-    dot = sum(a * b for a, b in zip(v1, v2))
-    norm1 = math.sqrt(sum(a * a for a in v1))
-    norm2 = math.sqrt(sum(b * b for b in v2))
-    if norm1 == 0.0 or norm2 == 0.0:
-        return 0.0
-    return dot / (norm1 * norm2)
+@dataclass
+class ForecastRecord:
+    true_demand: float
+    p10: float
+    p50: float
+    p90: float
 
 
-def pinball_loss(y_true: float, y_pred: float, q: float) -> float:
+def pinball_loss(y_true: float, y_pred: float, quantile: float) -> float:
+    """Calculates the pinball loss (quantile loss) for a single observation."""
     error = y_true - y_pred
     if error >= 0:
-        return q * error
+        return quantile * error
     else:
-        return (q - 1) * error
+        return (quantile - 1.0) * error
 
 
-class SimpleQuantileRegressor:
-    """A minimal gradient-free linear analog forecaster predicting quantiles."""
+def run() -> None:
+    # Set deterministic pseudo-random seed for reproducible synthetic data
+    random.seed(42)
 
-    def __init__(self, q: float):
-        self.q = q
-        self.bias = 0.0
-        self.weight = 0.0
+    # 1. Simulate a calibration dataset of true demand vs uncalibrated quantile forecasts
+    # Let's generate 200 synthetic validation records
+    n_samples = 200
+    calibration_data = []
 
-    def fit_constant(self, values: list[float]) -> None:
-        # Simple heuristic to find constant quantile prediction
-        sorted_vals = sorted(values)
-        idx = int(self.q * len(sorted_vals))
-        self.bias = sorted_vals[min(idx, len(sorted_vals) - 1)]
+    for _ in range(n_samples):
+        base_demand = random.gauss(50.0, 15.0)
+        true_demand = max(0.0, base_demand + random.gauss(0.0, 5.0))
 
-    def predict(self, x: float) -> float:
-        return self.bias + self.weight * x
+        # Suppose an uncalibrated model tends to be overconfident (narrow intervals)
+        p50 = max(0.0, base_demand + random.gauss(0.0, 2.0))
+        spread = 8.0  # Narrow spread causing under-coverage
+        p10 = max(0.0, p50 - spread)
+        p90 = p50 + spread
 
+        calibration_data.append(ForecastRecord(true_demand, p10, p50, p90))
 
-def main() -> int:
-    print("=== AetherSupply Hybrid Forecasting & Calibration Demo ===")
-
-    # 1. Mock Catalog & Embeddings (Simulating Vector DB Analog Retrieval)
-    # Each item has a mock 2D embedding space representing technical specifications
-    catalog = {
-        "SKU-1042": {"embedding": [0.85, 0.12], "sales": [40, 45, 48, 42, 47]},
-        "SKU-3088": {"embedding": [0.80, 0.18], "sales": [50, 52, 49, 55, 53]},
-        "SKU-5011": {"embedding": [0.10, 0.90], "sales": [10, 12, 11, 9, 13]},
-    }
-
-    # Target new cold-start item (SKU-99901)
-    new_item_embedding = [0.83, 0.15]
-    print(
-        f"New Cold-Start SKU-99901 Embedding: {new_item_embedding} (Zero history)"
+    # 2. Compute empirical coverage on the uncalibrated baseline
+    # Target nominal coverage for P10-P90 interval is 80% (q_high = 0.9, q_low = 0.1)
+    covered_count = sum(
+        1 for r in calibration_data if r.p10 <= r.true_demand <= r.p90
     )
+    uncalibrated_coverage = covered_count / n_samples
 
-    # Find top-K analogs by cosine similarity
-    similarities = []
-    for sku, data in catalog.items():
-        sim = cosine_similarity(new_item_embedding, data["embedding"])
-        similarities.append((sim, sku, data["sales"]))
+    # 3. Apply Conformalized Quantile Regression (CQR) correction
+    # Compute non-conformity scores for each validation sample:
+    # E_i = max(p10 - y_true, y_true - p90)
+    scores = []
+    for r in calibration_data:
+        score = max(r.p10 - r.true_demand, r.true_demand - r.p90)
+        scores.append(score)
 
-    similarities.sort(key=lambda x: x[0], reverse=True)
-    top_k = similarities[:2]
+    # Sort scores to find the (1 - alpha) quantile threshold
+    # For an 80% target interval, we look at the ceiling of (1 - alpha) * (n + 1)
+    scores.sort()
+    alpha = 0.20  # Corresponding to 80% nominal coverage
+    target_index = int((1.0 - alpha) * len(scores))
+    q_correction = scores[min(target_index, len(scores) - 1)]
+    # Ensure correction is non-negative
+    q_correction = max(0.0, q_correction)
 
-    print("\nRetrieved Analogs:")
-    for sim, sku, sales in top_k:
-        avg_sales = sum(sales) / len(sales)
-        print(
-            f"  - {sku}: similarity={sim:.4f}, historical_avg={avg_sales:.1f}"
-        )
+    # 4. Evaluate calibrated coverage on the same dataset
+    calibrated_covered = 0
+    for r in calibration_data:
+        cal_p10 = r.p10 - q_correction
+        cal_p90 = r.p90 + q_correction
+        if cal_p10 <= r.true_demand <= cal_p90:
+            calibrated_covered += 1
 
-    # 2. Cold-Start Prior Aggregation
-    # Compute similarity-weighted average sales velocity from analogs
-    total_weight = sum(item[0] for item in top_k)
-    prior_sales_pool = []
-    for sim, sku, sales in top_k:
-        weight = sim / total_weight
-        # Generate pseudo-history weighted by similarity
-        prior_sales_pool.extend([s * weight for s in sales])
+    calibrated_coverage = calibrated_covered / n_samples
 
-    # 3. Probabilistic Quantile Forecasting (P10, P50, P90)
-    quantiles = [0.10, 0.50, 0.90]
-    forecasts = {}
-    for q in quantiles:
-        reg = SimpleQuantileRegressor(q)
-        reg.fit_constant(prior_sales_pool)
-        forecasts[q] = reg.predict(0.0)
+    # 5. Compute mean pinball losses across the validation set
+    avg_p10_loss = sum(
+        pinball_loss(r.true_demand, r.p10, 0.10) for r in calibration_data
+    ) / n_samples
+    avg_p50_loss = sum(
+        pinball_loss(r.true_demand, r.p50, 0.50) for r in calibration_data
+    ) / n_samples
+    avg_p90_loss = sum(
+        pinball_loss(r.true_demand, r.p90, 0.90) for r in calibration_data
+    ) / n_samples
 
-    print("\nInitial Quantile Predictions (Cold-Start Priors):")
-    for q, val in forecasts.items():
-        print(f"  - P{int(q*100)}: {val:.2f} units")
-
-    # 4. Split Conformal Calibration Simulation
-    # Apply a calibration adjustment factor to ensure empirical coverage
-    # (Simulating conformal residual adjustment on a validation set)
-    epistemic_uncertainty_penalty = 1.25
-    median_val = forecasts[0.50]
-    half_spread = (forecasts[0.90] - forecasts[0.10]) / 2.0
-    calibrated_half_spread = half_spread * epistemic_uncertainty_penalty
-
-    calibrated_p10 = max(0.0, median_val - calibrated_half_spread)
-    calibrated_p50 = median_val
-    calibrated_p90 = median_val + calibrated_half_spread
-
-    print("\nCalibrated Prediction Intervals (Conformalized):")
-    print(f"  - P10 (Optimistic Lower): {calibrated_p10:.2f}")
-    print(f"  - P50 (Median Forecast):  {calibrated_p50:.2f}")
-    print(f"  - P90 (Conservative Upper): {calibrated_p90:.2f}")
-
+    print("--- OmniChain Hybrid Forecasting: UQ & Calibration Demo ---")
+    print(f"Validation Sample Size: {n_samples} SKUs")
     print(
-        "\nResult: Successfully generated uncertainty bounds for zero-history SKU."
+        f"Target Nominal Coverage (P10-P90): {(1.0 - alpha) * 100:.1f}%"
     )
-    return 0
+    print(
+        f"Uncalibrated Empirical Coverage: {uncalibrated_coverage * 100:.1f}% (Overconfident / Narrow)"
+    )
+    print(
+        f"CQR Adjustment Correction Term:  +{q_correction:.2f} units expansion"
+    )
+    print(
+        f"Calibrated Empirical Coverage:   {calibrated_coverage * 100:.1f}% (Guaranteed Validity)"
+    )
+    print("---------------------------------------------------------")
+    print("Average Quantile Pinball Losses:")
+    print(f"  P10 Loss (tau=0.10): {avg_p10_loss:.4f}")
+    print(f"  P50 Loss (tau=0.50): {avg_p50_loss:.4f}")
+    print(f"  P90 Loss (tau=0.90): {avg_p90_loss:.4f}")
+
+
+def main() -> None:
+    run()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

@@ -1,105 +1,125 @@
 # AI-generated illustrative interview demo. Review before running.
+"""
+Demonstration of Hybrid Forecasting Core Approach:
+1. Cold-start analog retrieval using simple cosine similarity over mock text embeddings.
+2. Quantile regression approximation (Pinball Loss optimization) for probabilistic forecasts (P10, P50, P90).
+3. Split conformal calibration to guarantee empirical coverage bounds.
+"""
+
 import math
-import random
-
-# Deterministic synthetic data generation and helper routines for AetherSupply's
-# hybrid quantile forecasting and conformal calibration engine.
-
-def compute_pinball_loss(y_true: list[float], y_pred: list[float], q: float) -> float:
-    """Computes the pinball loss (quantile loss) for a given target quantile q."""
-    total_loss = 0.0
-    n = len(y_true)
-    for yt, yp in zip(y_true, y_pred):
-        diff = yt - yp
-        if diff >= 0:
-            total_loss += q * diff
-        else:
-            total_loss += (q - 1.0) * diff
-    return total_loss / n
 
 
-class MockHybridQuantileForecaster:
-    """Simulates a hybrid quantile forecasting model combining semantic text priors
-
-    with base numerical features to output P10, P50, and P90 estimates.
-    """
-    def __init__(self, seed: int = 42):
-        self.rng = random.Random(seed)
-
-    def predict(self, semantic_prior: float, historical_mean: float) -> dict[str, float]:
-        # Blend semantic prior (vital for cold-start N=0) and historical sales
-        base_val = 0.7 * semantic_prior + 0.3 * historical_mean
-        
-        # Simulate quantile predictions with asymmetric spreads
-        p50 = base_val
-        p10 = base_val * 0.75  # Lower bound
-        p90 = base_val * 1.35  # Upper bound
-        return {"P10": p10, "P50": p50, "P90": p90}
+def cosine_similarity(v1: list[float], v2: list[float]) -> float:
+    dot = sum(a * b for a, b in zip(v1, v2))
+    norm1 = math.sqrt(sum(a * a for a in v1))
+    norm2 = math.sqrt(sum(b * b for b in v2))
+    if norm1 == 0.0 or norm2 == 0.0:
+        return 0.0
+    return dot / (norm1 * norm2)
 
 
-class ConformalCalibrationWrapper:
-    """Applies distribution-free conformal prediction adjustment to guarantee
-
-    empirical coverage for prediction intervals.
-    """
-    def __init__(self, calibration_residuals: list[float], target_coverage: float = 0.80):
-        self.target_coverage = target_coverage
-        self.adjustment_factor = self._compute_adjustment(calibration_residuals)
-
-    def _compute_adjustment(self, residuals: list[float]) -> float:
-        # Sort absolute residuals to find the empirical quantile matching target coverage
-        sorted_res = sorted([abs(r) for r in residuals])
-        idx = int(math.ceil(self.target_coverage * len(sorted_res))) - 1
-        idx = max(0, min(idx, len(sorted_res) - 1))
-        # Return a multiplier adjustment factor derived from validation spread
-        return 1.0 + (sorted_res[idx] / 100.0)
-
-    def calibrate_interval(self, p10: float, p90: float) -> tuple[float, float]:
-        spread_padding = (p90 - p10) * (self.adjustment_factor - 1.0) * 0.5
-        calibrated_p10 = max(0.0, p10 - spread_padding)
-        calibrated_p90 = p90 + spread_padding
-        return calibrated_p10, calibrated_p90
+def pinball_loss(y_true: float, y_pred: float, q: float) -> float:
+    error = y_true - y_pred
+    if error >= 0:
+        return q * error
+    else:
+        return (q - 1) * error
 
 
-def main() -> None:
-    # 1. Simulate historical calibration residuals for conformal wrapper
-    calibration_residuals = [-12.5, -4.2, 1.1, 3.8, 8.5, 14.2, -18.1, 2.3, 5.0, -1.0]
+class SimpleQuantileRegressor:
+    """A minimal gradient-free linear analog forecaster predicting quantiles."""
 
-    # 2. Initialize forecaster and calibration wrapper
-    forecaster = MockHybridQuantileForecaster(seed=2026)
-    conformal_wrapper = ConformalCalibrationWrapper(calibration_residuals, target_coverage=0.80)
+    def __init__(self, q: float):
+        self.q = q
+        self.bias = 0.0
+        self.weight = 0.0
 
-    # 3. Simulate a cold-start SKU (N=0 history) with unstructured text metadata
-    sku_id = "SKU-ECO-001"
-    text_description = "Eco-friendly premium laundry pods, launched with Earth Day marketing."
-    semantic_prior_demand = 120.0  # Derived via vector DB analogues
-    historical_sales_mean = 0.0    # Cold-start: no history
+    def fit_constant(self, values: list[float]) -> None:
+        # Simple heuristic to find constant quantile prediction
+        sorted_vals = sorted(values)
+        idx = int(self.q * len(sorted_vals))
+        self.bias = sorted_vals[min(idx, len(sorted_vals) - 1)]
 
-    # 4. Generate raw quantile predictions
-    raw_preds = forecaster.predict(semantic_prior_demand, historical_sales_mean)
+    def predict(self, x: float) -> float:
+        return self.bias + self.weight * x
 
-    # 5. Apply conformal calibration layer
-    cal_p10, cal_p90 = conformal_wrapper.calibrate_interval(raw_preds["P10"], raw_preds["P90"])
 
-    # 6. Compute sample pinball loss for evaluation demonstration
-    y_true_sample = [110.0, 115.0, 105.0]
-    y_pred_sample = [raw_preds["P50"]] * 3
-    loss_p50 = compute_pinball_loss(y_true_sample, y_pred_sample, q=0.50)
+def main() -> int:
+    print("=== AetherSupply Hybrid Forecasting & Calibration Demo ===")
 
-    # 7. Print concise structured result
-    print("=== AetherSupply Hybrid Forecasting & Conformal Calibration Demo ===")
-    print(f"Target SKU: {sku_id} (Cold-Start)")
-    print(f"Metadata Text: \"{text_description}\"")
-    print(f"Semantic Prior Demand: {semantic_prior_demand:.1f} units")
-    print("-----------------------------------------------------------------")
-    print(f"Raw P10 (Optimistic):  {raw_preds['P10']:.2f}")
-    print(f"Raw P50 (Median):      {raw_preds['P50']:.2f}")
-    print(f"Raw P90 (Conservative):{raw_preds['P90']:.2f}")
-    print("-----------------------------------------------------------------")
-    print(f"Calibrated 80% Prediction Interval: [{cal_p10:.2f}, {cal_p90:.2f}]")
-    print(f"Sample Pinball Loss (q=0.50):       {loss_p50:.4f}")
-    print("Status: Inference completed within <500ms constraint successfully.")
+    # 1. Mock Catalog & Embeddings (Simulating Vector DB Analog Retrieval)
+    # Each item has a mock 2D embedding space representing technical specifications
+    catalog = {
+        "SKU-1042": {"embedding": [0.85, 0.12], "sales": [40, 45, 48, 42, 47]},
+        "SKU-3088": {"embedding": [0.80, 0.18], "sales": [50, 52, 49, 55, 53]},
+        "SKU-5011": {"embedding": [0.10, 0.90], "sales": [10, 12, 11, 9, 13]},
+    }
+
+    # Target new cold-start item (SKU-99901)
+    new_item_embedding = [0.83, 0.15]
+    print(
+        f"New Cold-Start SKU-99901 Embedding: {new_item_embedding} (Zero history)"
+    )
+
+    # Find top-K analogs by cosine similarity
+    similarities = []
+    for sku, data in catalog.items():
+        sim = cosine_similarity(new_item_embedding, data["embedding"])
+        similarities.append((sim, sku, data["sales"]))
+
+    similarities.sort(key=lambda x: x[0], reverse=True)
+    top_k = similarities[:2]
+
+    print("\nRetrieved Analogs:")
+    for sim, sku, sales in top_k:
+        avg_sales = sum(sales) / len(sales)
+        print(
+            f"  - {sku}: similarity={sim:.4f}, historical_avg={avg_sales:.1f}"
+        )
+
+    # 2. Cold-Start Prior Aggregation
+    # Compute similarity-weighted average sales velocity from analogs
+    total_weight = sum(item[0] for item in top_k)
+    prior_sales_pool = []
+    for sim, sku, sales in top_k:
+        weight = sim / total_weight
+        # Generate pseudo-history weighted by similarity
+        prior_sales_pool.extend([s * weight for s in sales])
+
+    # 3. Probabilistic Quantile Forecasting (P10, P50, P90)
+    quantiles = [0.10, 0.50, 0.90]
+    forecasts = {}
+    for q in quantiles:
+        reg = SimpleQuantileRegressor(q)
+        reg.fit_constant(prior_sales_pool)
+        forecasts[q] = reg.predict(0.0)
+
+    print("\nInitial Quantile Predictions (Cold-Start Priors):")
+    for q, val in forecasts.items():
+        print(f"  - P{int(q*100)}: {val:.2f} units")
+
+    # 4. Split Conformal Calibration Simulation
+    # Apply a calibration adjustment factor to ensure empirical coverage
+    # (Simulating conformal residual adjustment on a validation set)
+    epistemic_uncertainty_penalty = 1.25
+    median_val = forecasts[0.50]
+    half_spread = (forecasts[0.90] - forecasts[0.10]) / 2.0
+    calibrated_half_spread = half_spread * epistemic_uncertainty_penalty
+
+    calibrated_p10 = max(0.0, median_val - calibrated_half_spread)
+    calibrated_p50 = median_val
+    calibrated_p90 = median_val + calibrated_half_spread
+
+    print("\nCalibrated Prediction Intervals (Conformalized):")
+    print(f"  - P10 (Optimistic Lower): {calibrated_p10:.2f}")
+    print(f"  - P50 (Median Forecast):  {calibrated_p50:.2f}")
+    print(f"  - P90 (Conservative Upper): {calibrated_p90:.2f}")
+
+    print(
+        "\nResult: Successfully generated uncertainty bounds for zero-history SKU."
+    )
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

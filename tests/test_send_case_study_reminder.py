@@ -18,13 +18,35 @@ from scripts.send_case_study_reminder import (
 
 
 class CaseStudyReminderTests(unittest.TestCase):
+    def test_message_keeps_plain_text_and_adds_safe_colorful_html(self) -> None:
+        body = (
+            "Today's case study.\n\n"
+            "================ CASE STUDY GUIDE ================\n"
+            "Topic: <Forecasting & calibration>\n"
+            "Read more: https://example.com/case"
+        )
+        message = build_message("sender@example.com", "reader@example.com", body=body)
+        plain_part = message.get_body(preferencelist=("plain",))
+        html_part = message.get_body(preferencelist=("html",))
+
+        self.assertIsNotNone(plain_part)
+        self.assertIsNotNone(html_part)
+        self.assertEqual(plain_part.get_content().strip(), body)
+        self.assertEqual(message.get_content_type(), "multipart/alternative")
+        html_body = html_part.get_content()
+        self.assertIn("background-color:#eef2f7", html_body)
+        self.assertIn("CASE STUDY GUIDE", html_body)
+        self.assertIn("&lt;Forecasting &amp; calibration&gt;", html_body)
+        self.assertIn('href="https://example.com/case"', html_body)
+
     def test_message_points_to_manual_portfolio_work(self) -> None:
         message = build_message("sender@example.com", "reader@example.com")
+        plain_part = message.get_body(preferencelist=("plain",))
 
         self.assertEqual(message["To"], "reader@example.com")
-        self.assertIn(PORTFOLIO_URL, message.get_content())
-        self.assertIn("push manually", message.get_content())
-        self.assertIn("does not generate or publish", message.get_content())
+        self.assertIn(PORTFOLIO_URL, plain_part.get_content())
+        self.assertIn("push manually", plain_part.get_content())
+        self.assertIn("does not generate or publish", plain_part.get_content())
 
     def test_weekly_prompt_uses_recent_research_lead(self) -> None:
         lead = ResearchLead(
@@ -113,7 +135,7 @@ class CaseStudyReminderTests(unittest.TestCase):
                 message["Subject"],
                 "Daily case study complete: RAG evaluation with limited labels",
             )
-            content = message.get_content()
+            content = message.get_body(preferencelist=("plain",)).get_content()
             self.assertIn(environment["CASE_STUDY_URL"], content)
             self.assertIn(environment["PULL_REQUEST_URL"], content)
             self.assertIn("Synthetic article content.", content)

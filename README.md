@@ -75,8 +75,8 @@ account permits app passwords and that all three secrets are set correctly.
 After each daily case-study pull request is merged, the publishing workflow
 uses the same secrets to send a separate email. Its subject contains the
 topic; the message includes the full case-study guide, demo README, Python
-source, and direct links in readable plain text. The generator has five daily
-slots, so this can send up to five long case-study emails per day in addition
-to the weekly reminder.
+source, and direct links in a colorful HTML layout with a matching plain-text
+fallback. The generator has five daily slots, so this can send up to five
+long case-study emails per day in addition to the weekly reminder.
 The publishing job waits up to 10 minutes for auto-merge; if it is still
 pending after that, no publication email is sent by that run.

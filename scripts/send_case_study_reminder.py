@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import os
 import re
 import smtplib
@@ -145,6 +146,89 @@ def _required_value(environment: Mapping[str, str], name: str) -> str:
     return value
 
 
+def _html_text(text: str) -> str:
+    parts: list[str] = []
+    cursor = 0
+    for match in re.finditer(r"https?://[^\s<>]+", text):
+        url = match.group()
+        clean_url = url.rstrip(".,;:!?)]}")
+        if not clean_url:
+            continue
+        end = match.start() + len(clean_url)
+        parts.append(html.escape(text[cursor : match.start()]))
+        escaped_url = html.escape(clean_url, quote=True)
+        parts.append(
+            f'<a href="{escaped_url}" style="color:#2563eb;'
+            f'text-decoration:underline">{html.escape(clean_url)}</a>'
+        )
+        parts.append(html.escape(text[end : match.end()]))
+        cursor = match.end()
+    parts.append(html.escape(text[cursor:]))
+    return "".join(parts).replace("\n", "<br>\n")
+
+
+def format_email_html(body: str) -> str:
+    """Render the existing plain-text body as a styled, escaped HTML alternative."""
+    sections: list[tuple[str | None, str]] = []
+    title: str | None = None
+    content: list[str] = []
+    for line in body.splitlines():
+        marker = re.fullmatch(r"=+\s*(.+?)\s*=+", line)
+        if marker:
+            sections.append((title, "\n".join(content).strip()))
+            title = marker.group(1)
+            content = []
+        else:
+            content.append(line)
+    sections.append((title, "\n".join(content).strip()))
+
+    colors = ("#0f766e", "#6d28d9", "#1d4ed8", "#c2410c")
+    cards: list[str] = []
+    for index, (section_title, section_body) in enumerate(sections):
+        if not section_title and not section_body:
+            continue
+        color = colors[index % len(colors)]
+        is_code = section_title == "PYTHON DEMO SOURCE"
+        body_background = "#111827" if is_code else "#ffffff"
+        body_color = "#e5e7eb" if is_code else "#1f2937"
+        font_family = (
+            "Menlo,Consolas,monospace"
+            if is_code
+            else "Arial,Helvetica,sans-serif"
+        )
+        heading = ""
+        if section_title:
+            heading = (
+                f'<tr><td bgcolor="{color}" style="padding:12px 16px;'
+                f'color:#ffffff;font-family:Arial,Helvetica,sans-serif;'
+                f'font-size:15px;font-weight:bold;letter-spacing:.3px">'
+                f"{html.escape(section_title)}</td></tr>"
+            )
+        cards.append(
+            f'<table role="presentation" width="100%" cellpadding="0" '
+            f'cellspacing="0" border="0" style="margin:0 0 16px;'
+            f'border:1px solid #dbe3ee;border-radius:8px;'
+            f'border-collapse:separate">'
+            f"{heading}"
+            f'<tr><td bgcolor="{body_background}" style="padding:16px;'
+            f'color:{body_color};font-family:{font_family};font-size:14px;'
+            f'line-height:1.65;overflow-wrap:anywhere">'
+            f"{_html_text(section_body)}</td></tr></table>"
+        )
+
+    return (
+        '<!doctype html><html><body style="margin:0;padding:24px 12px;'
+        'background-color:#eef2f7">'
+        '<table role="presentation" width="100%" cellpadding="0" '
+        'cellspacing="0" border="0"><tr><td align="center">'
+        '<table role="presentation" width="720" cellpadding="0" '
+        'cellspacing="0" border="0" style="width:100%;max-width:720px">'
+        '<tr><td style="padding:0 4px">'
+        f'{"".join(cards)}'
+        "</td></tr></table></td></tr></table></body></html>"
+    )
+
+
 def build_message(
     sender: str,
     recipient: str,
@@ -156,6 +240,7 @@ def build_message(
     message["To"] = recipient
     message["Subject"] = subject
     message.set_content(body)
+    message.add_alternative(format_email_html(body), subtype="html")
     return message
 
 

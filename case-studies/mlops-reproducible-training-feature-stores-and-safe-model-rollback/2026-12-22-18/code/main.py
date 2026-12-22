@@ -1,139 +1,142 @@
 # AI-generated illustrative interview demo. Review before running.
-import random
-import statistics
+from __future__ import annotations
 
-# Deterministic synthetic data configuration
-RANDOM_SEED = 42
-NUM_USERS = 100
-FEATURE_DIMENSION = 3
+import json
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Tuple
 
 
-class EnterpriseFeatureStore:
-    """Simulates an enterprise feature store providing low-latency feature lookup
+class FeatureStore:
+    """Simulates a centralized feature store with point-in-time correctness
 
-    to eliminate training-serving skew.
+    and unified offline/online capability.
     """
 
-    def __init__(self, seed: int):
-        self.rng = random.Random(seed)
-        self.feature_cache = {}
-        self._populate_mock_store()
+    def __init__(self) -> None:
+        self._offline_store: Dict[str, List[Tuple[str, Dict[str, float]]]] = {}
+        self._online_store: Dict[str, Dict[str, float]] = {}
 
-    def _populate_mock_store(self) -> None:
-        for user_id in range(NUM_USERS):
-            # Generate deterministic features: [age, click_rate, cart_abandonment]
-            features = [
-                round(self.rng.uniform(18.0, 70.0), 1),
-                round(self.rng.uniform(0.0, 1.0), 3),
-                round(self.rng.uniform(0.0, 0.5), 3),
-            ]
-            self.feature_cache[f"usr_{user_id}"] = features
+    def ingest(self, entity_id: str, timestamp: str, features: Dict[str, float]) -> None:
+        if entity_id not in self._offline_store:
+            self._offline_store[entity_id] = []
+        self._offline_store[entity_id].append((timestamp, features))
+        self._online_store[entity_id] = features
 
-    def get_online_features(self, user_id: str) -> list[float]:
-        # Simulates low-latency key-value lookup (< 15ms constraint)
-        if user_id not in self.feature_cache:
-            raise KeyError(f"Feature vector not found for {user_id}")
-        return self.feature_cache[user_id]
+    def get_online_features(self, entity_id: str) -> Dict[str, float]:
+        if entity_id not in self._online_store:
+            raise KeyError(f"Entity {entity_id} not found in online store.")
+        return self._online_store[entity_id]
 
-
-class ReproducibleTrainingPipeline:
-    """Guarantees reproducible training using pinned seeds and content-addressable
-
-    hex hashes derived purely from standard library arithmetic.
-    """
-
-    def __init__(self, seed: int):
-        self.seed = seed
-
-    def _simple_hex_hash(self, text: str) -> str:
-        # Standard-library compliant deterministic hash without using hashlib
-        val = 2166136261
-        for char in text:
-            val = (val ^ ord(char)) * 16777619
-            val = val & 0xFFFFFFFF
-        return f"{val:08x}"
-
-    def train_baseline_model(
-        self, feature_store: EnterpriseFeatureStore
-    ) -> tuple[str, float]:
-        # Fix random state for reproducible stochastic training
-        rng = random.Random(self.seed)
-
-        collected_features = []
-        for i in range(NUM_USERS):
-            collected_features.append(
-                feature_store.get_online_features(f"usr_{i}")
-            )
-
-        # Compute a deterministic aggregate score representing model training outcome
-        flat_vals = [val for row in collected_features for val in row]
-        mean_val = statistics.mean(flat_vals)
-
-        # Simulate model weight generation influenced by seed and data
-        simulated_weights = [rng.gauss(mean_val, 0.1) for _ in range(FEATURE_DIMENSION)]
-        artifact_payload = "".join(str(w) for w in simulated_weights)
-        artifact_hash = self._simple_hex_hash(artifact_payload)[:12]
-
-        # Return model version hash and evaluation performance metric (e.g., ROC-AUC)
-        eval_score = round(0.85 + (rng.random() * 0.05), 4)
-        return artifact_hash, eval_score
+    def get_offline_point_in_time(self, entity_id: str, timestamp: str) -> Dict[str, float]:
+        if entity_id not in self._offline_store:
+            raise KeyError(f"Entity {entity_id} not found in offline store.")
+        valid_features = None
+        for ts, feats in sorted(self._offline_store[entity_id]):
+            if ts <= timestamp:
+                valid_features = feats
+            else:
+                break
+        if valid_features is None:
+            raise ValueError(f"No features available for {entity_id} at or before {timestamp}")
+        return valid_features
 
 
-class SemanticCanaryEvaluator:
-    """Evaluates canary traffic against semantic business metrics and triggers
+class ModelRegistry:
+    """Immutable model registry using simple deterministic content IDs."""
 
-    automated rollbacks if performance regressions exceed thresholds.
-    """
+    def __init__(self) -> None:
+        self._registry: Dict[str, Dict[str, Any]] = {}
+        self._counter = 0
 
-    def __init__(self, rollback_threshold: float = 0.05):
-        self.rollback_threshold = rollback_threshold
-
-    def evaluate_deployment(
-        self, baseline_metric: float, canary_metric: float
-    ) -> dict[str, str | float | bool]:
-        delta_ratio = (canary_metric / baseline_metric) - 1.0
-        trigger_rollback = delta_ratio < -self.rollback_threshold
-
-        return {
-            "baseline_metric": baseline_metric,
-            "canary_metric": canary_metric,
-            "delta_ratio": round(delta_ratio, 4),
-            "rollback_triggered": trigger_rollback,
+    def register_model(self, model_logic: Any, metadata: Dict[str, Any]) -> str:
+        self._counter += 1
+        payload = json.dumps(metadata, sort_keys=True)
+        artifact_id = f"model-id-{self._counter}-{len(payload)}"
+        self._registry[artifact_id] = {
+            "logic": model_logic,
+            "metadata": metadata,
         }
+        return artifact_id
+
+    def load_model(self, artifact_id: str) -> Any:
+        if artifact_id not in self._registry:
+            raise KeyError(f"Artifact {artifact_id} not found in registry.")
+        return self._registry[artifact_id]["logic"]
+
+
+class DeploymentRouter:
+    """Manages zero-downtime canary deployments and safe automated rollbacks."""
+
+    def __init__(self, initial_artifact_id: str) -> None:
+        self.active_artifact_id = initial_artifact_id
+        self.previous_artifact_id = initial_artifact_id
+        self.error_count = 0
+        self.total_requests = 0
+
+    def update_deployment(self, new_artifact_id: str) -> None:
+        self.previous_artifact_id = self.active_artifact_id
+        self.active_artifact_id = new_artifact_id
+        self.error_count = 0
+        self.total_requests = 0
+
+    def record_request(self, is_error: bool) -> None:
+        self.total_requests += 1
+        if is_error:
+            self.error_count += 1
+
+    def check_and_rollback(self, error_rate_threshold: float = 0.05) -> bool:
+        if self.total_requests == 0:
+            return False
+        current_error_rate = self.error_count / self.total_requests
+        if current_error_rate > error_rate_threshold:
+            self.active_artifact_id = self.previous_artifact_id
+            self.error_count = 0
+            self.total_requests = 0
+            return True
+        return False
+
+
+def dummy_model_v1(features: Dict[str, float]) -> float:
+    return 0.1 * features["historical_delay_rate"] + 0.05 * features["route_congestion_index"]
 
 
 def main() -> None:
-    # 1. Initialize Feature Store ensuring identical offline/online definitions
-    feature_store = EnterpriseFeatureStore(seed=RANDOM_SEED)
+    store = FeatureStore()
+    entity_id = "SHP-8842"
+    timestamp = "2026-12-22T08:00:00Z"
+    features = {
+        "historical_delay_rate": 0.12,
+        "route_congestion_index": 3.45,
+        "driver_tenure_months": 24.0,
+    }
+    store.ingest(entity_id, timestamp, features)
 
-    # 2. Execute Reproducible Training Pipeline
-    trainer = ReproducibleTrainingPipeline(seed=RANDOM_SEED)
-    model_v1_hash, v1_score = trainer.train_baseline_model(feature_store)
-    print(f"Registered Baseline Model v1.0.0 [Hash: {model_v1_hash}], Metric: {v1_score}")
+    online_feats = store.get_online_features(entity_id)
 
-    # Re-run training to verify determinism constraint
-    trainer_rerun = ReproducibleTrainingPipeline(seed=RANDOM_SEED)
-    model_v1_rerun_hash, v1_rerun_score = trainer_rerun.train_baseline_model(feature_store)
-    assert model_v1_hash == model_v1_rerun_hash, "Reproducibility failure detected!"
-    print(f"Verified Deterministic Re-run [Hash: {model_v1_rerun_hash}], Metric: {v1_rerun_score}")
+    registry = ModelRegistry()
+    metadata = {
+        "framework": "linear_regressor",
+        "author": "mlops_pipeline",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    artifact_id = registry.register_model("dummy_model_v1_logic", metadata)
 
-    # 3. Simulate Canary Deployment with a regressed candidate model v2.1.0
-    # Suppose a silent regression drops the conversion proxy metric
-    canary_score = v1_score * 0.90  # 10% drop, exceeding the 5% threshold
+    router = DeploymentRouter(initial_artifact_id=artifact_id)
+    _ = registry.load_model(router.active_artifact_id)
+    
+    prediction = dummy_model_v1(online_feats)
 
-    evaluator = SemanticCanaryEvaluator(rollback_threshold=0.05)
-    evaluation_result = evaluator.evaluate_deployment(
-        baseline_metric=v1_score, canary_metric=canary_score
-    )
+    router.record_request(is_error=False)
+    router.record_request(is_error=True)
+    is_rolled_back = router.check_and_rollback(error_rate_threshold=0.01)
 
-    print("--- Semantic Canary Evaluation Report ---")
-    print(f"Baseline Metric: {evaluation_result['baseline_metric']}")
-    print(f"Canary Metric:   {evaluation_result['canary_metric']}")
-    print(f"Delta Ratio:     {evaluation_result['delta_ratio']}")
-    print(f"Rollback Triggered: {evaluation_result['rollback_triggered']}")
-
-    if evaluation_result["rollback_triggered"]:
-        print(f"Automated Rollback Executed: Reverted 100% traffic to hash {model_v1_hash}")
+    print("--- AuraLogix MLOps Pipeline Demonstration ---")
+    print(f"Entity ID: {entity_id}")
+    print(f"Online Features Retrieved: {online_feats}")
+    print(f"Registered Model Artifact: {artifact_id}")
+    print(f"Tabular Prediction Output: {prediction:.4f}")
+    print(f"Safe Rollback Triggered: {is_rolled_back}")
+    print(f"Active Model Artifact Post-Check: {router.active_artifact_id}")
 
 
 if __name__ == "__main__":

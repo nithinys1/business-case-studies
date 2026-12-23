@@ -151,12 +151,12 @@ jobs:
 
             The generated Python is syntax-checked but not executed by this workflow. Review the assumptions and code before relying on them.
 
-      - name: Enable auto-merge
+      - name: Merge or enable auto-merge
         if: steps.create-pr.outputs.pull-request-number != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
-        run: gh pr merge "$PR_NUMBER" --auto --squash
+        run: gh pr merge "$PR_NUMBER" --squash
 
       - name: Wait for pull request merge
         if: steps.create-pr.outputs.pull-request-number != ''
@@ -191,7 +191,7 @@ jobs:
           REMINDER_GMAIL_USERNAME: ${{ secrets.REMINDER_GMAIL_USERNAME }}
           REMINDER_GMAIL_APP_PASSWORD: ${{ secrets.REMINDER_GMAIL_APP_PASSWORD }}
           CASE_STUDY_TITLE: ${{ steps.case-study.outputs.title }}
-          CASE_STUDY_DIR: case-studies/${{ steps.case-study.outputs.directory }}
+          CASE_STUDY_DIR: ${{ runner.temp }}/generated-case-study/${{ steps.case-study.outputs.directory }}
           CASE_STUDY_URL: https://github.com/${{ github.repository }}/blob/main/case-studies/${{ steps.case-study.outputs.path }}
           PULL_REQUEST_URL: ${{ steps.create-pr.outputs.pull-request-url }}
         run: python scripts/send_case_study_reminder.py --published

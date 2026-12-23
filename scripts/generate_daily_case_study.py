@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import date, datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -16,6 +17,8 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 MODEL = "gemini-3.5-flash-lite"
+MAX_API_ATTEMPTS = 3
+RETRYABLE_HTTP_CODES = {429, 500, 502, 503, 504}
 API_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
     f"{MODEL}:generateContent"
@@ -221,18 +224,51 @@ def request_case_study(
         method="POST",
     )
 
-    try:
-        with urlopen(request, timeout=90) as response:
-            result = json.load(response)
-    except HTTPError as error:
-        raise RuntimeError(
-            f"Gemini API request failed with HTTP {error.code}; "
-            "check the API key and free-tier quota."
-        ) from error
-    except URLError as error:
-        raise RuntimeError(f"Could not reach the Gemini API: {error.reason}") from error
-    except json.JSONDecodeError as error:
-        raise RuntimeError("Gemini API returned invalid JSON.") from error
+    for attempt in range(1, MAX_API_ATTEMPTS + 1):
+        try:
+            with urlopen(request, timeout=90) as response:
+                result = json.load(response)
+            break
+        except HTTPError as error:
+            if error.code not in RETRYABLE_HTTP_CODES or attempt == MAX_API_ATTEMPTS:
+                if error.code == 429:
+                    detail = (
+                        f"rate limit or quota was reached after {attempt} attempts "
+                        "(HTTP 429)"
+                    )
+                elif error.code in RETRYABLE_HTTP_CODES:
+                    detail = (
+                        f"remained unavailable after {attempt} attempts "
+                        f"(HTTP {error.code})"
+                    )
+                else:
+                    detail = (
+                        f"request failed with HTTP {error.code}; "
+                        "verify the API key and request"
+                    )
+                error.close()
+                raise RuntimeError(f"Gemini API {detail}.") from error
+
+            retry_after = error.headers.get("Retry-After") if error.headers else None
+            try:
+                delay = int(retry_after) if retry_after else 2 ** (attempt - 1)
+            except ValueError:
+                delay = 2 ** (attempt - 1)
+            delay = min(max(delay, 0), 30)
+            error.close()
+            print(
+                f"Gemini API returned HTTP {error.code}; "
+                f"retrying in {delay} seconds "
+                f"({attempt + 1}/{MAX_API_ATTEMPTS}).",
+                file=sys.stderr,
+            )
+            time.sleep(delay)
+        except URLError as error:
+            raise RuntimeError(
+                f"Could not reach the Gemini API: {error.reason}"
+            ) from error
+        except json.JSONDecodeError as error:
+            raise RuntimeError("Gemini API returned invalid JSON.") from error
 
     candidates = result.get("candidates", [])
     if not candidates:

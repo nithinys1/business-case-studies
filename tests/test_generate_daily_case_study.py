@@ -1,16 +1,20 @@
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 import unittest
 from unittest.mock import patch
 
 from scripts.generate_daily_case_study import (
+    MAX_API_ATTEMPTS,
     REQUIRED_HEADINGS,
     RUN_SLOTS,
     complete_case_study,
     extract_python_code,
     generate_python_demo,
     generate_daily_case_study,
+    request_case_study,
     slugify,
     topic_for_run,
     validate_demo_code,
@@ -19,6 +23,61 @@ from scripts.generate_daily_case_study import (
 
 
 class DailyCaseStudyTests(unittest.TestCase):
+    def test_transient_api_error_is_retried_and_then_succeeds(self) -> None:
+        unavailable = HTTPError(
+            "https://example.test",
+            503,
+            "Unavailable",
+            {"Retry-After": "0"},
+            BytesIO(),
+        )
+        response = BytesIO(
+            b'{"candidates":[{"content":{"parts":[{"text":"generated"}]}}]}'
+        )
+
+        with (
+            patch(
+                "scripts.generate_daily_case_study.urlopen",
+                side_effect=[unavailable, response],
+            ) as urlopen,
+            patch("scripts.generate_daily_case_study.time.sleep") as sleep,
+        ):
+            result = request_case_study("prompt", "test-key")
+
+        self.assertEqual(result, "generated")
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(0)
+
+    def test_retryable_api_error_stops_after_bounded_attempts(self) -> None:
+        failures = [
+            HTTPError("https://example.test", 503, "Unavailable", {}, BytesIO())
+            for _ in range(MAX_API_ATTEMPTS)
+        ]
+
+        with (
+            patch(
+                "scripts.generate_daily_case_study.urlopen", side_effect=failures
+            ) as urlopen,
+            patch("scripts.generate_daily_case_study.time.sleep"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "unavailable after 3 attempts"):
+                request_case_study("prompt", "test-key")
+
+        self.assertEqual(urlopen.call_count, MAX_API_ATTEMPTS)
+
+    def test_non_retryable_api_error_fails_without_retrying(self) -> None:
+        unauthorized = HTTPError(
+            "https://example.test", 403, "Forbidden", {}, BytesIO()
+        )
+
+        with patch(
+            "scripts.generate_daily_case_study.urlopen", side_effect=unauthorized
+        ) as urlopen:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
+                request_case_study("prompt", "test-key")
+
+        urlopen.assert_called_once()
+
     def test_each_daily_slot_gets_a_deterministic_topic(self) -> None:
         case_date = date(2026, 1, 1)
         topics = [topic_for_run(case_date, slot) for slot in RUN_SLOTS]

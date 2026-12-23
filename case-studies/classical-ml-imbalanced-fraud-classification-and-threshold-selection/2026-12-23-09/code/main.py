@@ -1,58 +1,93 @@
 # AI-generated illustrative interview demo. Review before running.
-import random
+"""
+AuraPay Fraud Classification & Threshold Optimization Demo
+Python 3.12 Standard Library Only
+"""
+
+from typing import List, Tuple
+
+
+def generate_synthetic_data() -> Tuple[List[float], List[int]]:
+    """Generates a deterministic synthetic list of fraud probabilities and true labels.
+
+    Simulates 1,000 transactions with a low fraud rate.
+    """
+    scores: List[float] = []
+    labels: List[int] = []
+
+    for i in range(1000):
+        val = (i * 37 % 1000) / 1000.0
+        is_fraud = 1 if i in [42, 189, 310, 755, 920] else 0
+        if is_fraud:
+            val = 0.65 + (i % 30) / 100.0
+        else:
+            val = val * 0.7
+            if val > 0.9:
+                val = 0.12
+
+        scores.append(round(val, 4))
+        labels.append(is_fraud)
+
+    return scores, labels
+
+
+def evaluate_cost_at_threshold(
+    scores: List[float], labels: List[int], threshold: float
+) -> float:
+    """Calculates total financial cost using AuraPay's cost matrix.
+
+    Cost Matrix:
+      - False Positive (FP): $15
+      - False Negative (FN): $300
+      - True Positive (TP): -$250 (Savings)
+      - True Negative (TN): $0
+    """
+    cost_fp = 15.0
+    cost_fn = 300.0
+    cost_tp = -250.0
+    cost_tn = 0.0
+
+    total_cost = 0.0
+
+    for score, label in zip(scores, labels):
+        predicted_positive = score >= threshold
+
+        if predicted_positive and label == 1:
+            total_cost += cost_tp
+        elif predicted_positive and label == 0:
+            total_cost += cost_fp
+        elif not predicted_positive and label == 1:
+            total_cost += cost_fn
+        else:
+            total_cost += cost_tn
+
+    return total_cost
+
 
 def main() -> None:
-    # Set seed for deterministic synthetic validation scores and true labels
-    random.seed(42)
+    scores, labels = generate_synthetic_data()
 
-    # Simulate 1,000 validation transactions
-    # 0 = Legitimate, 1 = Fraud
-    n_samples = 1000
-    true_labels = [1 if i < 40 else 0 for i in range(n_samples)]
-    random.shuffle(true_labels)
+    thresholds = [0.10, 0.30, 0.50, 0.70, 0.90]
+    best_threshold = thresholds[0]
+    min_cost = float("inf")
 
-    # Generate synthetic predicted risk probabilities aligned with true labels
-    predicted_probs = []
-    for label in true_labels:
-        if label == 1:
-            # Fraud transactions tend to have higher risk scores
-            predicted_probs.append(round(random.uniform(0.55, 0.99), 4))
-        else:
-            # Legitimate transactions tend to have lower risk scores
-            predicted_probs.append(round(random.uniform(0.01, 0.45), 4))
-
-    # Business cost parameters per the case study
-    cost_fn = 1200.0  # False Negative: Average financial loss per fraudulent transaction
-    cost_fp = 45.0    # False Positive: Customer lifetime value lost due to a false decline
-    cost_review = 15.0 # Manual Review operational cost (applied in uncertainty band)
-
-    # Threshold sweep to find optimal decision boundary minimizing total cost
-    best_threshold = 0.5
-    min_total_cost = float('inf')
-
-    # Evaluate thresholds from 0.05 to 0.95
-    thresholds = [round(t * 0.01, 2) for t in range(5, 96, 5)]
+    print("AuraPay Threshold Optimization Demo")
+    print("-" * 40)
+    print(f"{'Threshold':<12} | {'Total Cost ($)':<15}")
+    print("-" * 40)
 
     for t in thresholds:
-        current_cost = 0.0
-        for label, prob in zip(true_labels, predicted_probs):
-            if prob >= t:
-                # Predicted Positive (Auto-Decline or flagged)
-                if label == 0:
-                    current_cost += cost_fp
-            else:
-                # Predicted Negative (Auto-Approve)
-                if label == 1:
-                    current_cost += cost_fn
-
-        if current_cost < min_total_cost:
-            min_total_cost = current_cost
+        cost = evaluate_cost_at_threshold(scores, labels, t)
+        print(f"{t:<12.2f} | ${cost:<15.2f}")
+        if cost < min_cost:
+            min_cost = cost
             best_threshold = t
 
-    print("=== Fraud Classification Cost-Sensitive Threshold Optimization ===")
-    print(f"Evaluated Transactions: {n_samples}")
-    print(f"Optimal Decision Threshold: {best_threshold}")
-    print(f"Minimum Total Expected Cost: ${min_total_cost:,.2f}")
+    print("-" * 40)
+    print(
+        f"Optimal Decision Threshold (t*): {best_threshold} with Net Cost/Savings: ${min_cost:.2f}"
+    )
+
 
 if __name__ == "__main__":
     main()

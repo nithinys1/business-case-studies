@@ -1,0 +1,18 @@
+# Python demo
+
+**Topic:** Classical ML: imbalanced fraud classification and threshold selection
+
+**Practice run:** 2026-12-23 at 09:00 India Standard Time
+**Related guide:** [Read the case study](../README.md)
+
+This AI-generated demo uses synthetic data and Python's standard library. It is
+for interview practice, not production use, and does not connect to a real model
+or external service.
+
+Run it from this directory with Python 3.12:
+
+```bash
+python main.py
+```
+
+Review the source before running it.
